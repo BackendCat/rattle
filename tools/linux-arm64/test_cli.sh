@@ -21,5 +21,17 @@ printf 'Hello, Rattle! Twice 21 is 42.\n' | diff -u - first
 cargo rattle run > second
 diff -u first second
 find target -type f -exec file {} + | grep 'ELF 64-bit.*ARM aarch64'
+cargo-rattle run --release > release
+diff -u first release
+# `prove` is about x86-64 only, and a package with only x86-64 libraries must not build here.
+if cargo-rattle prove 2> message; then exit 1; fi
+cat message
+grep 'x86_64-linux only' message
+mkdir -p "$work/x86-only/std"
+cp "$RATTLE_COMPILER/rattle" "$work/x86-only/"
+touch "$work/x86-only/std/std.rti"
+if cargo-rattle run --compiler "$work/x86-only" 2> message; then exit 1; fi
+cat message
+grep 'no standard library for ARM64 Linux' message
 cd "$tests"
 python3 -B -m unittest -v test_linux_arm64 test_build.RealCompiler

@@ -3802,14 +3802,14 @@ _MAC_LIBRARY_BELOW = {"core": [], "os": ["core"], "global": ["core"], "access": 
 _MAC_LIBRARY_ORDER = ("core", "os", "global", "access", "alloc", "heap", "std")
 
 
-def _std_name():
-    """The folder of the standard library in a compiler package."""
-    return "library" if source_library() else "std"
+def _std_name(package=None):
+    """The folder of the standard library in the compiler package PACKAGE, or in one for this system."""
+    return "library" if source_library(package and package / "std") else "std"
 
 
 def _std_marker(std, lib):
     """The file that shows that the package has the library crate LIB: its interface, or on ARM64 its sources."""
-    return std / lib / "src" / "lib.rt" if source_library() else std / (lib + ".rti")
+    return std / lib / "src" / "lib.rt" if source_library(std) else std / (lib + ".rti")
 
 
 def _std_marker_text():
@@ -3818,7 +3818,7 @@ def _std_marker_text():
 
 def _library_words(std, libs, base):
     """The words NAME=PATH that give a build the standard library: interfaces, or on ARM64 sources with the crates below."""
-    if source_library():
+    if source_library(std):
         return [compiler_word(lib, _std_marker(std, lib), base, _MAC_LIBRARY_BELOW[lib])
                 for lib in _MAC_LIBRARY_ORDER if lib in libs]
     return [compiler_word(lib, std / (lib + ".rti"), base, []) for lib in libs]
@@ -4136,8 +4136,10 @@ def find_compiler(option):
             return None
         folder = active[1]
     exe = compiler_names()[0]  # `rattle.exe` on Windows; `toolchain` still looks for `rattle` there
+    if (folder / exe).is_file():
+        need_arm64_library(folder, folder / _std_name(folder))
     if (not any((folder / name).is_file() for name in (exe, "rattle"))
-            or not _std_marker(folder / _std_name(), "std").is_file()):
+            or not _std_marker(folder / _std_name(folder), "std").is_file()):
         die("%s has no `%s` and `%s`: --compiler names the folder of a compiler "
             "package (see stack/rattle.sh)" % (folder, exe, _std_marker_text()))
     return folder.resolve()
@@ -4172,7 +4174,7 @@ def app_command(compiler, crates, direct, example, output, features=None, mac=Fa
     if IS_MAC and not mac:  # only the doc tests and `bench` have been made to build the way a Mac does
         die("this is not there on a Mac yet: the compiler for the Mac builds a whole program")
     base = Path.cwd().resolve()
-    std = compiler / _std_name()
+    std = compiler / _std_name(compiler)
     libraries = [lib for lib in _DOC_LIBRARIES if _std_marker(std, lib).is_file()]
     command = [str(compiler / "rattle"), "build", "--unproved", "--crate-name", "app",
                "--output", str(output), "--library-crates", ",".join(libraries)]
@@ -4190,7 +4192,7 @@ def app_command(compiler, crates, direct, example, output, features=None, mac=Fa
     command.append(compiler_word("app", example, base, ["core", "std"] + direct))
     if IS_WINDOWS:  # as `build` does for a dev build: without these it looks for a Linux std
         command[3:3] = ["--baseline", "--target", compiler_names()[2]]
-    elif source_library():  # no level for a dev build
+    elif source_library(std):  # no level for a dev build
         command[3:3] = ["--target", compiler_names()[2]]
     return command
 
@@ -5880,14 +5882,22 @@ def linux_arm64():
     return not IS_WINDOWS and not IS_MAC and LINUX_MACHINE in ("aarch64", "arm64")
 
 
-def source_library():
-    """The ARM64 backends need the sources of std in a whole-program build."""
-    return IS_MAC or linux_arm64()
+def source_library(std=None):
+    """Whether the library is there as sources, which the ARM64 compilers build with each program. On ARM64 Linux
+    the folder STD may also be that of the x86-64 package, for `prove`: that one has `std.rti`."""
+    return IS_MAC or linux_arm64() and not (std and (std / "std.rti").is_file())
+
+
+def need_arm64_library(folder, std):
+    """What builds or runs a program takes the machine it runs on, and never x86-64 in its place without a word."""
+    if linux_arm64() and not (std / "std" / "src" / "lib.rt").is_file():
+        die("the compiler package in %s has no standard library for ARM64 Linux (`library/std/src/lib.rt`)%s"
+            % (folder, "" if source_library(std) else ": its `std/` is for x86-64 Linux, and only `prove` takes that here"))
 
 
 def no_proofs():
-    """The proof kit is for x86-64 Linux."""
-    return IS_WINDOWS or source_library()
+    """Nothing models Windows or macOS, so a proof runs on Linux only."""
+    return IS_WINDOWS or IS_MAC
 
 
 RELEASES = "https://github.com/rattle-foundation/rattle/releases"
@@ -6053,6 +6063,8 @@ class Compiler:
         # that is relative would reach another file there than the one that was hashed.
         self.exe, self.std = Path(os.path.abspath(exe)), Path(os.path.abspath(std))
         self.target = compiler_names()[2]
+        if linux_arm64() and not source_library(self.std):
+            self.target = "x86_64-linux"
 
     @property
     def windows(self):
@@ -6069,7 +6081,7 @@ class Compiler:
 
     @property
     def system(self):
-        return {"x86_64-windows": "Windows", "arm64-macos": "macOS"}.get(self.target, "Linux")
+        return {"x86_64-windows": "Windows", "arm64-macos": "macOS", "aarch64-linux": "ARM64 Linux"}.get(self.target, "Linux")
 
     def libraries(self):
         """The standard library's crates that this package has, in the order of the package."""
@@ -6198,8 +6210,9 @@ def _compiler_facts(exe, rti, project=None):
 
 def _compiler_in(folder):
     """The Compiler that `folder` holds, or None."""
-    exe = Path(folder) / compiler_names()[0]
-    std = Path(os.environ.get("RATTLE_STD") or (Path(folder) / _std_name()))
+    folder = Path(folder)
+    exe = folder / compiler_names()[0]
+    std = Path(os.environ.get("RATTLE_STD") or folder / _std_name(folder))
     if exe.is_file() and _std_marker(std, "std").is_file():
         return Compiler(exe, std)
     return None
@@ -6211,6 +6224,8 @@ def _named_compiler(text, where):
     folder = path.parent if path.is_file() else path
     found = _compiler_in(folder)
     if found is None:
+        if (folder / compiler_names()[0]).is_file():
+            need_arm64_library(folder, folder / "library")
         die("%s names %s, which has no `%s` and no `%s` (the folder of a compiler package)"
             % (where, folder, compiler_names()[0], _std_marker_text()))
     return found
@@ -6218,10 +6233,10 @@ def _named_compiler(text, where):
 
 def _with_unpacked(bases):
     """Each base, and the package folder in it, also when the zip was unpacked twice."""
-    name = compiler_names()[1]
+    names = [compiler_names()[1]] + (["rattle-x86_64-linux"] if linux_arm64() else [])  # see `source_library`
     seen = []
     for base in bases:
-        for candidate in (base, base / name, base / name / name):
+        for candidate in [base] + [folder for name in names for folder in (base / name, base / name / name)]:
             if candidate not in seen:
                 seen.append(candidate)
     return seen
@@ -7233,6 +7248,7 @@ class Build:
                     if not rel.startswith(":src/"):
                         refuse_proof_file("the crate `%s`" % crate.name, rel[1:])
         self.compiler = compiler_or_die(getattr(args, "compiler", None))
+        need_arm64_library(self.compiler.exe.parent, self.compiler.std)
         if self.release and self.compiler.windows:
             if not (self.compiler.std / "core.rtb").is_file():
                 die("--release for Windows needs the optimized library, %s, and this compiler's "
@@ -8568,9 +8584,7 @@ def status_report(project, target, everything=False, compiler=None):
             continue
         below = closure(name)
         needs = [a for a in assumptions if a["crate"] in below]
-        if linux_arm64():
-            state, why = "unproved", "ARM64 Linux has no machine-code proof"
-        elif no_proofs():  # `prove` refuses here, so no reason may send the reader to it
+        if no_proofs():  # `prove` refuses here, so no reason may send the reader to it
             state, why = "unproved", "not proved here: proofs need Linux (nothing models %s)" % ("Windows" if IS_WINDOWS else "macOS")
         elif blocked(name):
             state, why = "unproved", blocked(name)
@@ -9905,10 +9919,13 @@ class ProveCache:
 
 class Prove:
     def __init__(self, args):
-        if linux_arm64():
-            die("`prove` cannot prove programs for ARM64 Linux. The proof kit is for x86-64 Linux")
         if no_proofs():  # first, so that no one is asked for a package or a compiler to no end
             die("`prove` is for Linux only: nothing models %s, so nothing there is proved" % ("Windows" if IS_WINDOWS else "macOS"))
+        if linux_arm64():
+            found = locate_compiler(getattr(args, "compiler", None))
+            if found is None or found.target != "x86_64-linux":
+                die("`prove` is for x86_64-linux only, the target that its theorems are about: on ARM64 Linux name an "
+                    "x86-64 Linux package with --compiler, if this machine can run x86-64 programs")
         self.args = args
         self.quiet = getattr(args, "quiet", False)
         self.verbose = getattr(args, "verbose", False)
@@ -10796,6 +10813,9 @@ class Prove:
                     % (self.cache.reused, "" if self.cache.reused == 1 else "s"), self.quiet)
         for r in results:
             say("Made", "the proved program %s" % self.path(r), False)
+        if linux_arm64():
+            print("note: this proof is about the program for x86_64-linux, not the one that `build` makes here.",
+                  file=sys.stderr)
         active_feats = ["%s: %s" % (n, ", ".join(self.project.crate_features(n)))
                         for n in order if self.project.crate_features(n)]
         if active_feats:
@@ -13510,7 +13530,7 @@ def _doctor_check_stdlib(compiler):
     """The standard library beside the compiler: at least core, alloc, std."""
     if compiler is None:
         return "skip", "Standard library", "no compiler", None
-    again = "keep `%s/` beside `rattle`: unpack the whole package again from %s" % (_std_name(), _INSTALL_URL)
+    again = "keep `%s/` beside `rattle`: unpack the whole package again from %s" % (_std_name(compiler.exe.parent), _INSTALL_URL)
     try:
         missing = [crate for crate in ("core", "alloc", "std")
                    if not _std_marker(compiler.std, crate).is_file()]
@@ -13518,8 +13538,12 @@ def _doctor_check_stdlib(compiler):
             return "error", "Standard library", "missing: %s" % ", ".join(missing), again
     except OSError as e:
         return "error", "Standard library", str(e), again
+    try:
+        need_arm64_library(compiler.exe.parent, compiler.std)
+    except SystemExit as e:
+        return "error", "Standard library", str(e).replace("cargo rattle: ", "", 1), None
     try:  # the three are there: a folder that is locked is a finding, any other failure of the listing only costs the count
-        count = len(compiler.libraries()) if source_library() else sum(1 for f in compiler.std.iterdir() if f.is_file() and f.suffix == ".rti")
+        count = len(compiler.libraries()) if compiler.source_library else sum(1 for f in compiler.std.iterdir() if f.is_file() and f.suffix == ".rti")
     except PermissionError as e:
         return "error", "Standard library", str(e), again
     except OSError:
@@ -13540,9 +13564,7 @@ def _doctor_check_prove_kit(compiler, quick=False):
         return "skip", "Proof kit", "proofs need Linux", _WSL_FIX
     if compiler is None:
         return "skip", "Proof kit", "no compiler", None
-    if linux_arm64():
-        if (compiler.exe.parent / "prove").exists():
-            return "error", "Proof kit", "incompatible with ARM64 Linux", "keep the x86-64 proof kit separate"
+    if compiler.target == "aarch64-linux" and not (compiler.exe.parent / "prove").exists():
         return "warning", "Proof kit", "unavailable for ARM64 Linux", "proofs require x86-64 Linux"
     try:
         kit = Kit.load(compiler, sealed=quick)
@@ -13841,7 +13863,7 @@ def _doctor_trial(compiler):
                        % args[0])
                 return [("error", "Trial build", "%s: %s" % (what, said), fix), skipped]
         build = ("ok", "Trial build", "a new package built and ran", None)
-        if linux_arm64():
+        if compiler.target == "aarch64-linux":
             return [build, ("warning", "Trial proof", "unavailable for ARM64 Linux", "proofs require x86-64 Linux")]
         if no_proofs():
             return [build, ("skip", "Trial proof", "proofs need Linux (see Proof kit)", None)]
@@ -13923,7 +13945,7 @@ def _doctor_text(results):
         lines.append("  All checks passed.")
     if not errors and any(r[0] == "skip" and r[1] == "Trial build" and "--quick" in (r[2] or "") for r in results):
         lines.append("  The trial was left out (--quick): without it, `cargo rattle doctor` shows that a new "
-                     "package %s." % ("builds and runs" if no_proofs() else "builds, runs and is proved"))
+                     "package %s." % ("builds and runs" if no_proofs() or linux_arm64() else "builds, runs and is proved"))
     return "\n".join(lines)
 
 
@@ -15983,6 +16005,7 @@ def cmd_try(args):
         die("%s has no readable Cargo.toml: `try` reads a Cargo project (a Rattle package has Rattle.json, and "
             "`build` takes it)" % folder)
     compiler = compiler_or_die(getattr(args, "compiler", None))
+    need_arm64_library(compiler.exe.parent, compiler.std)
     refuse_on_mac(compiler, "`cargo rattle try`")
     members = _try_members(folder, table)
     if args.package:
@@ -16484,7 +16507,7 @@ def _compiler_exe(folder):
 def _compiler_problem(folder):
     """Why `folder` is not a compiler package, or None."""
     exe = _compiler_exe(folder)
-    if exe is None or not _std_marker(folder / _std_name(), "std").is_file():
+    if exe is None or not _std_marker(folder / _std_name(folder), "std").is_file():
         return "it has no `rattle` and `%s`" % _std_marker_text()
     if not os.access(exe, os.X_OK):
         return "its `rattle` is not executable"
