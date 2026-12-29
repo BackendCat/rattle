@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+# Build one unproved program on aarch64-linux, with runtime checks.
+set -euo pipefail
+if [[ $# != 2 || ! -f $1 ]]; then
+    echo 'Usage: rt-build main.rt output' >&2
+    exit 2
+fi
+if [[ -e $2 || -L $2 ]]; then
+    echo "Output already exists: $2" >&2
+    exit 2
+fi
+dir=$(dirname "$(realpath "$0")")
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+args=(--target aarch64-linux --crate-name app --library-crates 'core,os,access,heap,global,alloc,std')
+"$dir/bootstrap" mir "${args[@]}" --checks app --output "$tmp/app.mir" \
+    --interface "$dir/core.interface" --codegen-interface "$dir/core.rtc" \
+    --interface "$dir/std.interface" --codegen-interface "$dir/std.rtc" "$(realpath "$1")"
+"$dir/bootstrap" arm64-link "${args[@]}" --unproved --output "$tmp/app" \
+    "$dir"/{core,os,access,global,alloc,heap,std}.mir "$tmp/app.mir"
+chmod 755 "$tmp/app"
+mv -T -- "$tmp/app" "$2"

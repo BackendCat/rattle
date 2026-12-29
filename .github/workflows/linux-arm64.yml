@@ -18,8 +18,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: BackendCat/claimloss
+          ref: b84873a5b8b9249a0805dae47a0cda14dfe78d39
+          path: claimloss
+          persist-credentials: false
       - name: Build the bootstrap compiler with Preview 4 offline
         run: bash tools/linux-arm64/bootstrap.sh
+      - name: Pass generated Rattle sources to the native CLI build
+        run: mkdir -p programs && cp -R rattle/build/compiler programs/
       - name: Build both targets and run the x86-64 programs
         run: python3 -Bu tools/linux-arm64/examples.py cross
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -38,6 +46,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: BackendCat/claimloss
+          ref: b84873a5b8b9249a0805dae47a0cda14dfe78d39
+          path: claimloss
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: programs
@@ -51,3 +65,15 @@ jobs:
           path: answers.json
           if-no-files-found: error
           retention-days: 7
+      - name: Build an example outside the checkout using the unpacked compiler
+        run: bash tools/linux-arm64/package.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rattle-aarch64-linux-unproved
+          path: rattle-aarch64-linux-unproved.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+      - name: Build the full CLI natively and use its build command
+        run: |
+          cp -R programs/compiler rattle/build/
+          python3 -Bu tools/linux-arm64/full.py

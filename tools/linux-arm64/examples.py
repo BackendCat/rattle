@@ -26,7 +26,7 @@ PROBES = {
         'let data = std::fs::read_to_string("roundtrip").unwrap();',
         'std::fs::remove_file("roundtrip").unwrap();',
         'println!("{data}");']), "rattle"),
-    "threads": ('let t = std::thread::spawn(|| 6 * 7); println!("{}", t.join());', "42"),
+    "threads": ('let t = std::thread::spawn(|| 6 * 7); println!("{}", t.join().unwrap());', "42"),
     "clock": ("""
         let delay = std::time::Duration::from_millis(10);
         let start = std::time::Instant::now();
@@ -49,7 +49,32 @@ PROBES = {
 }
 
 
+# The dependency lists in BackendCat/claimloss's BUILD.bazel files.
+CLAIM = Path("claimloss").resolve()
+CLAIM_LIBS = [
+    ("claims", ".", []), ("grammar", "grammar", []),
+    ("document", "document", ["grammar"]),
+    ("coilson", "third_party/coilson", []),
+    ("strict", "strict", ["coilson"]),
+]
+CLAIM_DEPS = ["claims", "document", "strict", "coilson"]
+CLAIM_ARGS = ["--inventory", "examples/monitoring.json", "namespace", "monitoring"]
+
+
+def compile_claim_libs(compiler, work, target, step, options):
+    for name, subdir, dependencies in CLAIM_LIBS:
+        args = ["--checks", name, str(CLAIM / subdir / "src/lib.rt")]
+        deps = ["library/core", "library/std", *dependencies]
+        flags = ["--target", target, "--codegen-output", str(work / (name + ".rtc"))]
+        build.run_step(compiler, work, name, "interface", flags + args, deps)
+        build.run_step(compiler, work, name, step, options + args, deps)
+    return [name for name, _, _ in CLAIM_LIBS]
+
 def cases():
+    # The README truncates the generated kubectl command. Check its entire
+    # preceding text, then compare the full output across all three builds.
+    sample = (CLAIM / "README.md").read_text().split("$ ./claimloss --inventory monitoring.json namespace monitoring\n", 1)[1]
+    yield "claimloss", CLAIM / "cli/src/main.rt", sample.split("[...", 1)[0].encode(), False
     for folder in sorted(FIRST.iterdir()):
         if folder.is_dir():
             panics = "status = PANICKED" in (folder / "BUILD.bazel").read_text()
@@ -88,11 +113,16 @@ def compile_examples(compiler, target, dest, inputs):
     errors = {}
     for name, source in inputs.items():
         try:
-            build.run_step(compiler, work, name, step, [*options, "--checks", name, str(source.resolve())], ["library/core", "library/std"])
+            deps = ["library/core", "library/std"]
+            units = libraries + [name]
+            if name == "claimloss":
+                deps.extend(CLAIM_DEPS)
+                units = libraries + compile_claim_libs(compiler, work, target, step, options) + [name]
+            build.run_step(compiler, work, name, step, [*options, "--checks", name, str(source.resolve())], deps)
             if arm:
-                build.link_stage(compiler, work, libraries + [name], name, dest / name, target=target)
+                build.link_stage(compiler, work, units, name, dest / name, target=target)
             else:
-                objects = [work / (build.crate_name(c) + ".object") for c in libraries + [name]]
+                objects = [work / (build.crate_name(c) + ".object") for c in units]
                 subprocess.run([compiler, "link", "--unproved", "--library-crates", build.LIBRARY_CRATES,
                                 "--crate-name", name, "--output", dest / name, *objects], check=True)
             executable(dest / name, target)
@@ -104,7 +134,8 @@ def compile_examples(compiler, target, dest, inputs):
 
 def run(binary, name, expected, panics, target):
     executable(binary, target)
-    with subprocess.Popen([binary], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+    cmd = [binary, *CLAIM_ARGS] if name == "claimloss" else [binary]
+    with subprocess.Popen(cmd, cwd=CLAIM if name == "claimloss" else None, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
         try:
             prefix = b""
             if name == "signals":
@@ -122,6 +153,8 @@ def run(binary, name, expected, panics, target):
     out = prefix + out
     status = 128 - child.returncode if child.returncode < 0 else child.returncode
     good = status == (132 if panics else 0) and out == expected
+    if name == "claimloss":
+        good = child.returncode == 2 and out.startswith(expected) and not err
     if name == "message":
         good = good and b"linux arm panic test" in err
     return dict(ok=good, status=child.returncode, stdout=out.hex(), stderr=err.hex())
@@ -188,5 +221,5 @@ if __name__ == "__main__":
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     OUT.mkdir(exist_ok=True)
     sources = {name: source for name, source, _, _ in cases()}
-    assert len(sources) == 43
+    assert len(sources) == 44
     sys.exit({"cross": cross, "run": compare}[sys.argv[1]](sources))
