@@ -6,6 +6,7 @@ import os
 import platform
 import resource
 import select
+import shutil
 import signal
 import subprocess
 import sys
@@ -134,7 +135,14 @@ def compile_examples(compiler, target, dest, inputs):
 
 def run(binary, name, expected, panics, target):
     executable(binary, target)
-    cmd = [binary, *CLAIM_ARGS] if name == "claimloss" else [binary]
+    cmd = [binary]
+    if name == "claimloss":
+        # The public command normalises the namespace and kind before exec.
+        kit = binary.parent / "inventory-test"
+        kit.mkdir()
+        shutil.copy2(CLAIM / "claimloss", kit / "claimloss")
+        (kit / "claimloss-core").symlink_to(binary.resolve())
+        cmd = [sys.executable, "-I", kit / "claimloss", *CLAIM_ARGS]
     with subprocess.Popen(cmd, cwd=CLAIM if name == "claimloss" else None, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
         try:
             prefix = b""
