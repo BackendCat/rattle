@@ -3793,8 +3793,8 @@ def cmd_test(args):
 # or `--compiler`, as `stack/rattle.sh` takes it: `rattle` and `std/`.
 
 _DOC_LIBRARIES = ("core", "os", "access", "heap", "global", "alloc", "std")  # the standard library
-# On a Mac the package has the library as sources (`library/NAME/src/lib.rt`), which `rattle build` compiles with
-# each program, and no `std/*.rti`: the Mac compiler builds a whole program and has no separate steps. The crates
+# On ARM64 the package has the library as sources (`library/NAME/src/lib.rt`), which `rattle build` compiles with
+# each program, and no `std/*.rti`: the compiler builds a whole program. The crates
 # below each crate of it, as `build.sh` of the package lists them.
 _MAC_LIBRARY_BELOW = {"core": [], "os": ["core"], "global": ["core"], "access": ["core", "os"],
                       "alloc": ["core", "global"], "heap": ["core", "os", "access", "alloc"],
@@ -3804,28 +3804,30 @@ _MAC_LIBRARY_ORDER = ("core", "os", "global", "access", "alloc", "heap", "std")
 
 def _std_name():
     """The folder of the standard library in a compiler package."""
-    return "library" if IS_MAC else "std"
+    return "library" if source_library() else "std"
 
 
 def _std_marker(std, lib):
-    """The file that shows that the package has the library crate LIB: its interface, or on a Mac its sources."""
-    return std / lib / "src" / "lib.rt" if IS_MAC else std / (lib + ".rti")
+    """The file that shows that the package has the library crate LIB: its interface, or on ARM64 its sources."""
+    return std / lib / "src" / "lib.rt" if source_library() else std / (lib + ".rti")
 
 
 def _std_marker_text():
-    return "library/std/src/lib.rt" if IS_MAC else "std/std.rti"
+    return "library/std/src/lib.rt" if source_library() else "std/std.rti"
 
 
 def _library_words(std, libs, base):
-    """The words NAME=PATH that give a build the standard library: interfaces, or on a Mac sources with the crates below."""
-    if IS_MAC:
+    """The words NAME=PATH that give a build the standard library: interfaces, or on ARM64 sources with the crates below."""
+    if source_library():
         return [compiler_word(lib, _std_marker(std, lib), base, _MAC_LIBRARY_BELOW[lib])
                 for lib in _MAC_LIBRARY_ORDER if lib in libs]
     return [compiler_word(lib, std / (lib + ".rti"), base, []) for lib in libs]
 
 
 def refuse_on_mac(compiler, what, *, library=False):
-    """The Mac compiler builds whole programs only: what needs its steps one by one says so, and does not fail late."""
+    """The ARM64 compiler builds whole programs only: what needs its steps one by one says so, and does not fail late."""
+    if compiler.target == "aarch64-linux":
+        die("%s is unavailable on ARM64 Linux. The compiler builds whole programs" % what)
     if compiler.system == "macOS":
         message = "%s is not there on a Mac yet: the compiler for the Mac builds a whole program." % what
         if library:
@@ -4188,7 +4190,7 @@ def app_command(compiler, crates, direct, example, output, features=None, mac=Fa
     command.append(compiler_word("app", example, base, ["core", "std"] + direct))
     if IS_WINDOWS:  # as `build` does for a dev build: without these it looks for a Linux std
         command[3:3] = ["--baseline", "--target", compiler_names()[2]]
-    elif IS_MAC:  # no level for a dev build, as `build` on a Mac
+    elif source_library():  # no level for a dev build
         command[3:3] = ["--target", compiler_names()[2]]
     return command
 
@@ -5871,11 +5873,21 @@ def cmd_uninstall(args):
 
 IS_WINDOWS = os.name == "nt"
 IS_MAC = sys.platform == "darwin"
+LINUX_MACHINE = os.uname().machine.lower() if sys.platform == "linux" else ""
+
+
+def linux_arm64():
+    return not IS_WINDOWS and not IS_MAC and LINUX_MACHINE in ("aarch64", "arm64")
+
+
+def source_library():
+    """The ARM64 backends need the sources of std in a whole-program build."""
+    return IS_MAC or linux_arm64()
 
 
 def no_proofs():
-    """Nothing models Windows or macOS, so a proof runs on Linux only."""
-    return IS_WINDOWS or IS_MAC
+    """The proof kit is for x86-64 Linux."""
+    return IS_WINDOWS or source_library()
 
 
 RELEASES = "https://github.com/rattle-foundation/rattle/releases"
@@ -6028,6 +6040,8 @@ def compiler_names():
         return "rattle.exe", "rattle-x86_64-windows", "x86_64-windows"
     if IS_MAC:
         return "rattle", "rattle-aarch64-macos", "arm64-macos"
+    if linux_arm64():
+        return "rattle", "rattle-aarch64-linux", "aarch64-linux"
     return "rattle", "rattle-x86_64-linux", "x86_64-linux"
 
 
@@ -6045,8 +6059,12 @@ class Compiler:
         return self.target == "x86_64-windows"
 
     @property
+    def source_library(self):
+        return self.target in ("arm64-macos", "aarch64-linux")
+
+    @property
     def foreign(self):
-        """A package that is not for Linux: its compiler is told the target, and its library is the whole of it."""
+        """A package other than x86-64 Linux: its compiler is told the target, and its library is the whole of it."""
         return self.target != "x86_64-linux"
 
     @property
@@ -6072,8 +6090,8 @@ class Compiler:
                 parts.append(str(file))
         parts.append("version %s" % facts["version"])
         parts.append("sha256 %s %s" % (facts["exe"], facts["std"]))
-        if self.system == "macOS":
-            # The Mac compiler reads library sources, including modules below each lib.rt.
+        if self.source_library:
+            # The compiler reads library sources, including modules below each lib.rt.
             sources = hashlib.sha256()
             _digest_sources(sources, self.std, self.std)
             parts.append("library " + sources.hexdigest())
@@ -6331,6 +6349,9 @@ def compiler_or_die(option):
             die("no Rattle compiler found, and a package in %s is not started on its own, since a "
                 "project must not supply its own compiler: if you trust it, run again with "
                 "--compiler %s" % (near.exe.parent, _quote_argument(str(near.exe.parent))))
+        if linux_arm64():
+            die("no ARM64 Linux package is published yet. Name a local build with --compiler or "
+                "$RATTLE_COMPILER (the folder with rattle and library/)")
         name = WINDOWS_PACKAGE if IS_WINDOWS else MACOS_PACKAGE if IS_MAC else LINUX_PACKAGE
         die("no Rattle compiler found: install it with the one line on %s, or download %s from %s, unpack it, "
             "and name its folder with --compiler or $RATTLE_COMPILER (or leave it in ~/Downloads or ~/.rattle)%s"
@@ -7445,7 +7466,7 @@ class Build:
         if self.compiler.windows:
             command += ["-O3" if self.release else "--baseline"] + self.target_flags()
         elif self.compiler.foreign:
-            # a Mac: as `build.sh` of its package does, no level for a dev build
+            # ARM64 uses the default level for a dev build
             command += (["-O3", "--whole-program"] if self.release else []) + self.target_flags()
         elif self.release:
             command += ["-O3"]
@@ -7461,8 +7482,8 @@ class Build:
                                          self.visible(member) + self.own_deps(member)))
         return command
 
-    def steps_on_mac(self, order, upto):
-        """The Mac compiler reads a whole program at once. Build the selected programs, then check
+    def steps_with_sources(self, order, upto):
+        """The ARM64 compiler reads a whole program at once. Build the selected programs, then check
         any libraries they did not reach by giving them a temporary program that calls nothing."""
         if upto == "object":
             refuse_on_mac(self.compiler, "the build of a library", library=True)
@@ -7480,9 +7501,9 @@ class Build:
         for name in programs:
             if self.build_program(self.project.crates[name]) is None:
                 return False
-        return not libraries or self.check_mac_libraries(libraries)
+        return not libraries or self.check_source_libraries(libraries)
 
-    def check_mac_libraries(self, order):
+    def check_source_libraries(self, order):
         """Check even unused functions. Never run the result or save a fingerprint for it."""
         root = "rattle_check"
         while root in self.project.crates:
@@ -7499,7 +7520,7 @@ class Build:
                 self.fail(self.project.crates[order[0]] if len(order) == 1 else self.project.package)
                 return False
             if output.is_symlink() or not output.is_file() or output.stat().st_size == 0:
-                die("the Mac compiler made no program while checking the libraries")
+                die("the compiler made no program while checking the libraries")
             return True
 
     def build_shared(self, crate, order):
@@ -7580,8 +7601,8 @@ class Build:
     def steps(self, order, upto):
         """Run `interface`, `bodies` and (for `upto` == "object") `object` for each crate, or for
         `upto` == "interface" only that one. True when all succeeded."""
-        if self.compiler.system == "macOS":
-            return self.steps_on_mac(order, upto)
+        if self.compiler.source_library:
+            return self.steps_with_sources(order, upto)
         self.out.mkdir(parents=True, exist_ok=True)
         libs = self.libraries()
         std = self.compiler.std
@@ -8547,7 +8568,9 @@ def status_report(project, target, everything=False, compiler=None):
             continue
         below = closure(name)
         needs = [a for a in assumptions if a["crate"] in below]
-        if no_proofs():  # `prove` refuses here, so no reason may send the reader to it
+        if linux_arm64():
+            state, why = "unproved", "ARM64 Linux has no machine-code proof"
+        elif no_proofs():  # `prove` refuses here, so no reason may send the reader to it
             state, why = "unproved", "not proved here: proofs need Linux (nothing models %s)" % ("Windows" if IS_WINDOWS else "macOS")
         elif blocked(name):
             state, why = "unproved", blocked(name)
@@ -8785,13 +8808,14 @@ def run_build(args, mode):
                     made = job.build_program(crate)
                     ok = ok and made is not None
                     programs.append(made)
-                elif programs and job.compiler.system == "macOS" and not getattr(args, "shared", False):
-                    # The Mac compiler makes no file of a library. Beside a program, check those that it did not use.
+                elif programs and job.compiler.source_library and not getattr(args, "shared", False):
+                    # A whole-program build makes no file of a library. Beside a program, check those that it did not use.
                     used = crate_order(job.project, [n for n in wanted if job.project.crates[n].kind == "bin"])
                     rest = [n for n in wanted if n not in used]
                     ok = not rest or job.steps(crate_order(job.project, rest), "bodies")
                     if ok and not job.quiet:
-                        print("note: a library gets no file of its own on a Mac: its code is in the programs that use it",
+                        host = "on a Mac" if job.compiler.system == "macOS" else "on ARM64 Linux"
+                        print("note: a library gets no file of its own %s: its code is in the programs that use it" % host,
                               file=sys.stderr)
                     break
                 else:
@@ -9881,6 +9905,8 @@ class ProveCache:
 
 class Prove:
     def __init__(self, args):
+        if linux_arm64():
+            die("`prove` cannot prove programs for ARM64 Linux. The proof kit is for x86-64 Linux")
         if no_proofs():  # first, so that no one is asked for a package or a compiler to no end
             die("`prove` is for Linux only: nothing models %s, so nothing there is proved" % ("Windows" if IS_WINDOWS else "macOS"))
         self.args = args
@@ -13493,7 +13519,7 @@ def _doctor_check_stdlib(compiler):
     except OSError as e:
         return "error", "Standard library", str(e), again
     try:  # the three are there: a folder that is locked is a finding, any other failure of the listing only costs the count
-        count = len(compiler.libraries()) if IS_MAC else sum(1 for f in compiler.std.iterdir() if f.is_file() and f.suffix == ".rti")
+        count = len(compiler.libraries()) if source_library() else sum(1 for f in compiler.std.iterdir() if f.is_file() and f.suffix == ".rti")
     except PermissionError as e:
         return "error", "Standard library", str(e), again
     except OSError:
@@ -13514,6 +13540,10 @@ def _doctor_check_prove_kit(compiler, quick=False):
         return "skip", "Proof kit", "proofs need Linux", _WSL_FIX
     if compiler is None:
         return "skip", "Proof kit", "no compiler", None
+    if linux_arm64():
+        if (compiler.exe.parent / "prove").exists():
+            return "error", "Proof kit", "incompatible with ARM64 Linux", "keep the x86-64 proof kit separate"
+        return "warning", "Proof kit", "unavailable for ARM64 Linux", "proofs require x86-64 Linux"
     try:
         kit = Kit.load(compiler, sealed=quick)
     except SystemExit as e:  # die() has the reason: a file missing, another compiler, a changed file
@@ -13811,6 +13841,8 @@ def _doctor_trial(compiler):
                        % args[0])
                 return [("error", "Trial build", "%s: %s" % (what, said), fix), skipped]
         build = ("ok", "Trial build", "a new package built and ran", None)
+        if linux_arm64():
+            return [build, ("warning", "Trial proof", "unavailable for ARM64 Linux", "proofs require x86-64 Linux")]
         if no_proofs():
             return [build, ("skip", "Trial proof", "proofs need Linux (see Proof kit)", None)]
         status, said, _, seconds = _doctor_step(["prove"], package, compiler)

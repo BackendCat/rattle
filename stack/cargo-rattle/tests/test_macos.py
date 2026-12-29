@@ -71,7 +71,7 @@ class MacTests(unittest.TestCase):
     def test_no_note_sends_a_system_without_proofs_to_a_proof(self):
         left_out = [("skip", "Trial build", "left out (--quick)", None)]
         for mac, windows in ((True, False), (False, True), (False, False)):
-            with self.subTest(mac=mac, windows=windows), mock.patch.multiple(m, IS_MAC=mac, IS_WINDOWS=windows):
+            with self.subTest(mac=mac, windows=windows), mock.patch.multiple(m, IS_MAC=mac, IS_WINDOWS=windows, LINUX_MACHINE="x86_64"):
                 linux = not mac and not windows
                 self.assertIn("run `cargo rattle prove`;" if linux else "run `cargo rattle prove`, not on this system yet;", m._plain_dialect_note())
                 self.assertIn("`cargo rattle prove` asks" if linux else "`cargo rattle prove`, not on this system yet, asks", m.exit_hint(-8))
@@ -85,7 +85,7 @@ class MacTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, _cwd(Path(folder)):
             Path("Rattle.json").write_text("{}")
             for windows, says in ((True, "`cargo rattle prove`, not on this system yet, proves them"), (False, "`cargo rattle prove` proves them")):
-                with self.subTest(windows=windows), mock.patch.multiple(m, IS_MAC=False, IS_WINDOWS=windows):
+                with self.subTest(windows=windows), mock.patch.multiple(m, IS_MAC=False, IS_WINDOWS=windows, LINUX_MACHINE="x86_64"):
                     code, _, err = run_cargo_rattle("test")
                     self.assertEqual(code, 1)
                     self.assertIn(says, err)
