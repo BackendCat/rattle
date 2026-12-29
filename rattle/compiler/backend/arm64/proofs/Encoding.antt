@@ -1,0 +1,201 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget, ⊤
+mod Encoding {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ
+use Rattle.arm64_macos.crate.needs {𝓁} as goal
+from Rattle.arm64_macos.crate.proofs.Runtime {𝓁} use each_prefix
+from Rattle.arm64_macos.specs use OwnsTask
+from Rattle.arm64_macos.types use Copies, Fields, Repeated, Whole, data-Encoding as Task
+from Rattle.layout.specs.Interpreting use Known, Learns, Owns
+from Rattle.layout.specs.Lemmas.Lists use each_with_last
+from Rattle.layout.specs.Shape use at_field
+from RattleLanguage.Proofs.Usable.Lists use each_rest
+from RattleUsable.Conditions use Each
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+-- Looking up a layout can add types while other tasks wait on the stack.
+mod _ (old new : Known) (learns : Learns old new (λ _. ⊤)) where
+  keeps : (task : Task) → OwnsTask old task → OwnsTask new task
+  keeps (Whole ty _ _) own = learns.owns ty own
+  keeps (Fields _ _ _ _) own = λ pair at. learns.owns _ (own pair at)
+  keeps (Repeated ty _ _ _ _ _) own = learns.owns ty own
+  keeps (Copies ty _ _ _ _ _) own = learns.owns ty own
+
+  keeps_tasks : {tasks : List Task} → Each (OwnsTask old) tasks → Each (OwnsTask new) tasks
+  keeps_tasks owned task at = keeps task (owned task at)
+
+-- The shape owns the types of every variant. Pick the one that field() returned.
+mod _ {A : Type 0} (P : A → Type 0) where
+  in_variant : (variants : List (List A)) (variant index : ℕ) (a : A)
+      → Each (Each P) variants
+      → at_field variants variant index ≡ some a
+      → P a
+  in_variant [] _ _ _ _ never = absurd (cc only never)
+  in_variant (fields ∷ _) zero index a each found = each fields (0, refl) a (index, found)
+  in_variant (fields ∷ rest) (suc n) index a each found =
+      in_variant rest n index a (each_rest _ _ _ each) found
+
+pub data-encode_constant-encode_one-in-Whole-requires-clause-ty_owned :
+    goal.data-encode_constant-encode_one-in-Whole-requires-clause-ty_owned-goal
+data-encode_constant-encode_one-in-Whole-requires-clause-ty_owned known =
+    let task = known.loop-pending.invariant.owns _ (_, sym known.pop.ensures.last ∙ known.in-Some.is) in
+    rw known.in-Whole.is at task
+
+pub data-encode_constant-encode_one-in-Whole-requires-clause-pending_owned :
+    goal.data-encode_constant-encode_one-in-Whole-requires-clause-pending_owned-goal
+data-encode_constant-encode_one-in-Whole-requires-clause-pending_owned known =
+    rw known.pop.ensures.rest (each_prefix _ _ _ known.loop-pending.invariant.owns)
+
+pub data-encode_constant-loop-pending-preserved :
+    goal.data-encode_constant-loop-pending-preserved-goal
+data-encode_constant-loop-pending-preserved known =
+    record {
+      learns = known.loop-pending.invariant.learns;
+      owns = rw known.pop.ensures.rest (each_prefix _ _ _ known.loop-pending.invariant.owns);
+    }
+
+-- Even a failed layout must keep the handles of the pending tasks valid.
+pub data-encode_one-returns-in_err-layout-clause-pending_owned :
+    goal.data-encode_one-returns-in_err-layout-clause-pending_owned-goal
+data-encode_one-returns-in_err-layout-clause-pending_owned known =
+    rw known.end-pending
+      (keeps_tasks known.args.types.old known.args.types.new grind_qf known.requires.pending_owned)
+
+pub data-encode_one-returns-in_err-elem_layout-clause-pending_owned :
+    goal.data-encode_one-returns-in_err-elem_layout-clause-pending_owned-goal
+data-encode_one-returns-in_err-elem_layout-clause-pending_owned known =
+    rw known.end-pending
+      (keeps_tasks known.args.types.old known.args.types.new grind_qf known.requires.pending_owned)
+
+pub data-encode_one-returns-in_err-map_err-clause-pending_owned :
+    goal.data-encode_one-returns-in_err-map_err-clause-pending_owned-goal
+data-encode_one-returns-in_err-map_err-clause-pending_owned known =
+    rw known.end-pending
+      (keeps_tasks known.args.types.old known.args.types.new grind_qf known.requires.pending_owned)
+
+pub data-encode_one-returns-else-try_shape-clause-pending_owned :
+    goal.data-encode_one-returns-else-try_shape-clause-pending_owned-goal
+data-encode_one-returns-else-try_shape-clause-pending_owned known =
+    rw known.end-pending
+      (keeps_tasks known.args.types.old known.args.types.new grind_qf known.requires.pending_owned)
+
+pub data-encode_one-returns-in-MaybeUninit-clause-pending_owned :
+    goal.data-encode_one-returns-in-MaybeUninit-clause-pending_owned-goal
+data-encode_one-returns-in-MaybeUninit-clause-pending_owned known =
+    let old = keeps_tasks known.args.types.old known.args.types.new grind_qf known.requires.pending_owned in
+    elim known.after-match-next-in-MaybeUninit.branch [
+      | inl way ↦
+          let inner = rw known.in-MaybeUninit.is at known.view-in-Aggregate.ensures.owned in
+          rw (way.push-in-Some.ensures.value, known.end-types)
+            (each_with_last _ _ _ (rw known.end-types at old) inner)
+      | inr way ↦ rw way.end-pending old
+    ]
+
+pub data-encode_one-loop-fi-preserved :
+    goal.data-encode_one-loop-fi-preserved-goal
+data-encode_one-loop-fi-preserved known =
+    elim known.after-match-field.branch [
+      | inl way ↦
+          let ready = rw known.in-Some-try_shape.is at known.try_shape-shape.ensures.owned in
+          let field = rw way.in-Some-field.is at known.field.ensures.ty in
+          rw (way.specs-is, way.push-in-Some-2.ensures.value)
+            (each_with_last _ _ _ known.loop-fi.invariant
+              (in_variant _ _ _ _ _ ready (sym field)).0)
+      | inr way ↦ rw way.specs-is known.loop-fi.invariant
+    ]
+
+pub data-encode_one-returns-clause-pending_owned : goal.data-encode_one-returns-clause-pending_owned-goal
+data-encode_one-returns-clause-pending_owned known =
+    let old = known.requires.pending_owned in
+    elim known.match-constant.branch [
+      | inl way ↦
+          rw way.end-pending (keeps_tasks known.args.types.old known.args.types.new grind_qf old)
+      | inr (inl way) ↦ rw (way.end-types, way.end-pending) old
+      | inr (inr (inl way)) ↦ rw (way.end-types, way.end-pending) old
+      | inr (inr (inr (inl way))) ↦ rw (way.end-types, way.end-pending) old
+      | inr (inr (inr (inr (inl way)))) ↦
+          let rest = keeps_tasks known.args.types.old known.args.types.new grind_qf old in
+          let owned : Owns known.args.types.new way.after-match-view-in-Repeat-2.e =
+              way.layout-in-Repeat.ensures.value.owns _
+                (elim way.after-match-view-in-Repeat-2.branch [
+                  | inl array ↦ rw array.e-is (rw array.in-Array.is at way.view.ensures.owned)
+                  | inr simd ↦ rw simd.e-is (rw simd.in-Simd.is at way.view.ensures.owned)
+                ]) in
+          elim way.if-count-gt0.branch [
+            | inl taken ↦
+                rw (taken.push-then-count-gt0-2.ensures.value, taken.push-then-count-gt0.ensures.value)
+                  (each_with_last _ _ _ (each_with_last _ _ _ rest owned) owned)
+            | inr other ↦ rw other.end-pending rest
+          ]
+      | inr (inr (inr (inr (inr way)))) ↦
+          let rest = keeps_tasks known.args.types.old way.borrow-layout-in-Aggregate.new grind_qf old in
+          rw (way.end-types, way.push-in-Aggregate.ensures.value)
+            (each_with_last _ _ _ rest way.loop-fi.invariant)
+    ]
+
+-- A Whole delegates to encode_one. A Fields takes its next type from the saved list.
+-- A Repeated or Copies passes its element type on to any new task it pushes.
+pub data-encode_constant-loop-pending-preserved-2 : goal.data-encode_constant-loop-pending-preserved-2-goal
+data-encode_constant-loop-pending-preserved-2 known =
+    let was = known.loop-pending.invariant in
+    let task = was.owns _ (_, sym known.pop.ensures.last ∙ known.in-Some.is) in
+    let rest : Each (OwnsTask known.loop-pending.types) known.borrow-pop.new =
+          rw known.pop.ensures.rest (each_prefix _ _ _ was.owns) in
+    elim known.match-task.branch [
+      | inl way ↦
+          rw (way.types-is, way.pending-is) record {
+            learns = grind_qf;
+            owns = way.encode_one-in-Whole.ensures.pending_owned;
+          }
+      | inr (inl way) ↦
+          let fields = rw way.in-Fields.is at task in
+          rw (way.types-is, way.pending-is) record {
+            learns = was.learns;
+            owns = elim way.after-match-spec.branch [
+              | inl taken ↦
+                  let copied = rw taken.in-Some-spec.is at way.copied-spec.ensures.value in
+                  let owned : Owns known.loop-pending.types taken.in-Some-spec.field-0.1 =
+                      elim way.get.result as (λ answer. way.get.result ≡ answer →
+                          Owns known.loop-pending.types taken.in-Some-spec.field-0.1) [
+                        | none ↦ λ missed. let never = rw missed at copied in absurd (cc only never)
+                        | some value ↦ λ found.
+                            let equal = rw found at copied in
+                            let same : taken.in-Some-spec.field-0 ≡ value.now = cc only equal in
+                            let picked = rw found at way.get.ensures.value in
+                            let at = rw way.deref.ensures.value at picked.1 in
+                            rw same (fields value.now (_, at))
+                      ] refl in
+                  rw (taken.pending-is, taken.push-in-Some.ensures.value, way.push.ensures.value)
+                    (each_with_last _ _ _ (each_with_last _ _ _ rest fields) owned)
+              | inr other ↦
+                  rw (other.pending-is, way.push.ensures.value) (each_with_last _ _ _ rest fields)
+            ];
+          }
+      | inr (inr (inl way)) ↦
+          let elem = rw way.in-Repeated.is at task in
+          rw (way.types-is, way.pending-is) record {
+            learns = was.learns;
+            owns = elim way.if-len-reloc_before.branch [
+              | inl taken ↦ rw taken.pending-is rest
+              | inr other ↦ rw (other.pending-is, other.push-else-len-reloc_before.ensures.value)
+                  (each_with_last _ _ _ rest elem)
+            ];
+          }
+      | inr (inr (inr way)) ↦
+          let elem = rw way.in-Copies.is at task in
+          rw (way.types-is, way.pending-is) record {
+            learns = was.learns;
+            owns = elim way.if-idx-count.branch [
+              | inl taken ↦
+                  rw (taken.pending-is, taken.push-then-idx-count-2.ensures.value,
+                      taken.push-then-idx-count.ensures.value)
+                    (each_with_last _ _ _ (each_with_last _ _ _ rest elem) elem)
+              | inr other ↦ rw other.pending-is rest
+            ];
+          }
+    ]
