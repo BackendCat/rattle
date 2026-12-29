@@ -752,6 +752,31 @@ def packages_of(pattern):
     return sorted(it.parent.relative_to(RATTLE).as_posix() for it in (RATTLE / folder).rglob("BUILD.bazel"))
 
 
+def labels_of(graph, patterns):
+    """The labels of the tests that `patterns` name. One that names none, like a package without tests, is an error: with the others it would look as if it had run."""
+    labels, unknown = [], []
+    for pattern in patterns:
+        package, _, name = pattern.removeprefix("//").partition(":")
+        found = []
+        for it in packages_of(package):
+            graph.read(it)
+            found += [label for label in graph.packages[it] if not name or label.endswith(":" + name)]
+        labels += found
+        if not found:
+            unknown.append(pattern)
+    if unknown:
+        sys.exit("no test matches " + ", ".join(unknown))
+    return labels
+
+
+def part_of(text):
+    """`--shard`'s value as numbers: (0, 4) for "0/4", the first of four parts."""
+    match = re.fullmatch("([0-9]+)/([0-9]+)", text)
+    if not match or int(match[1]) >= int(match[2]):
+        raise argparse.ArgumentTypeError(f"{text!r} is no part. They count from 0: of four, the first is 0/4 and the last 3/4")
+    return int(match[1]), int(match[2])
+
+
 def reason_against(name, macos=platform.mac_ver()[0]):
     """Why `name` can't pass on this macOS, or None. `macos` is its version, as "15.8.3", or empty off a Mac."""
     for pattern, entry in EXCEPTIONS.items():
@@ -774,19 +799,14 @@ def main():
     parser.add_argument("--report", type=Path, help="write every result here, as JSON")
     parser.add_argument("--kind", action="append", help="only tests of this rule, like program_test")
     parser.add_argument("--without", action="append", default=[], help="leave out the tests that this pattern matches")
-    parser.add_argument("--shard", default="0/1", help="only one part of the tests, like 0/4")
+    parser.add_argument("--shard", type=part_of, default="0/1", help="only one part of the tests, like 0/4 for the first of four")
     parser.add_argument("tests", nargs="*", default=DEFAULT_PACKAGES)
     args = parser.parse_args()
 
     builder = Builder(args.compiler.resolve(), args.cache.resolve(), args.threads, args.seconds)
-    tests = []
-    for pattern in args.tests:
-        package, _, name = pattern.removeprefix("//").partition(":")
-        for it in packages_of(package):
-            builder.graph.read(it)
-            tests += [label for label in builder.graph.packages[it] if not name or label.endswith(":" + name)]
+    tests = labels_of(builder.graph, args.tests)
     tests = [it for it in tests if not any(fnmatch.fnmatchcase(it, pattern) for pattern in args.without)]
-    part, parts = map(int, args.shard.split("/"))
+    part, parts = args.shard
     tests = [builder.graph.tests[it] for it in dict.fromkeys(tests)][part::parts]
     checks = [(name, test, check) for test in tests if not args.kind or test.kind in args.kind for name, check in checks_of(builder, test).items()]
     if not checks:

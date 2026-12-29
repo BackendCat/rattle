@@ -279,5 +279,42 @@ class CaseFiles(unittest.TestCase):
             self.checks[self.label + "_interpreter_test"](self.root)
 
 
+class Selection(unittest.TestCase):
+    """Which tests a command line names, by the script itself. A stand-in for `rattle` is enough: `--kind` leaves no check to run."""
+
+    def run_it(self, *arguments):
+        return subprocess.run([sys.executable, "-B", check_programs.__file__, "--compiler", __file__, "--kind", "none", *arguments],
+                              capture_output=True, text=True)
+
+    def labels(self, *patterns):
+        return check_programs.labels_of(check_programs.Graph(), patterns)
+
+    def test_a_name_that_no_test_has_is_refused_beside_one_that_is_right(self):
+        lints = "//tests/unproved:lints_test"
+        explained = "//tests/unproved:explained_test"
+        self.assertEqual(self.labels(lints, explained), [lints, explained])
+        for wrong in ("//tests/unproved:lint_test", "//tests/unproved:ints_test", "//tests/unprovedd:lints_test", "tests/unprovedd/..."):
+            with self.subTest(wrong=wrong):
+                run = self.run_it(lints, wrong)
+                self.assertEqual((run.returncode, run.stderr), (1, f"no test matches {wrong}\n"))
+        run = self.run_it("//library/core", lints, "//tests/unproved:lint_test")  # a package without tests, and a name
+        self.assertEqual((run.returncode, run.stderr), (1, "no test matches //library/core, //tests/unproved:lint_test\n"))
+
+    def test_the_default_packages_all_have_tests(self):
+        for pattern in check_programs.DEFAULT_PACKAGES:
+            self.assertTrue(self.labels(pattern), pattern)
+
+    def test_a_part_that_is_not_there_is_refused(self):
+        self.assertEqual([check_programs.part_of(it) for it in ("0/1", "0/4", "3/4")], [(0, 1), (0, 4), (3, 4)])
+        run = self.run_it("--shard=0/1", "//tests/unproved:lints_test")  # it gets as far as `--kind`
+        self.assertEqual((run.returncode, run.stderr), (1, "there are no tests\n"))
+        for wrong in ("4/4", "1/0", "0/0", "-1/4", "1", "1/", "0/4x", "a/b"):
+            with self.subTest(wrong=wrong):
+                run = self.run_it("--shard=" + wrong, "//tests/unproved:lints_test")
+                self.assertEqual(run.returncode, 2)
+                self.assertIn(f"{wrong!r} is no part. They count from 0", run.stderr)
+                self.assertNotIn("Traceback", run.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
