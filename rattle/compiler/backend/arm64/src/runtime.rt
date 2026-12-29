@@ -3161,7 +3161,9 @@ pub fn emit_foreign_adapter(
     types: &mut Types<'_>,
     got_slot: u32,
     is_linux: bool,
-) -> Result<CodeBuf, String> {
+) -> Result<CodeBuf, String>
+    ensures learns { Learns types.old types.new λ _. ⊤ }
+{
     // It takes the pointer first, which C doesn't get.
     let calls_pointer = matches!(crossing.role(), Role::CallOfPointer);
     if calls_pointer && matches!(crossing.abi(), Abi::Win64) {
@@ -4065,7 +4067,9 @@ pub fn emit_export_trampoline(
     types: &mut Types<'_>,
     is_linux: bool,
     short_branches: bool,
-) -> Result<CodeBuf, String> {
+) -> Result<CodeBuf, String>
+    ensures learns { Learns types.old types.new λ _. ⊤ }
+{
     let header = crossing.header().get();
     let mut g_args = Vec::new();
     let mut g: u32 = 0;
