@@ -1,0 +1,53 @@
+name: Linux ARM64 programs
+on:
+  push:
+    branches: [measure/linux-arm64]
+permissions: {}
+concurrency:
+  group: linux-arm64-programs
+  cancel-in-progress: false
+
+jobs:
+  cross:
+    if: github.repository == 'BackendCat/rattle'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build the bootstrap compiler with Preview 4 offline
+        run: bash tools/linux-arm64/bootstrap.sh
+      - name: Build both targets and run the x86-64 programs
+        run: python3 -Bu tools/linux-arm64/examples.py cross
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: programs
+          path: programs
+          if-no-files-found: error
+          retention-days: 3
+  run:
+    needs: cross
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: programs
+          path: programs
+      - run: uname -a && lscpu
+      - run: python3 -Bu tools/linux-arm64/examples.py run
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: answers
+          path: answers.json
+          if-no-files-found: error
+          retention-days: 7
