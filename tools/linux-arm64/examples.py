@@ -88,7 +88,7 @@ def compile_examples(compiler, target, dest, inputs):
     errors = {}
     for name, source in inputs.items():
         try:
-            build.run_step(compiler, work, name, step, [*options, str(source.resolve())], ["library/core", "library/std"])
+            build.run_step(compiler, work, name, step, [*options, "--checks", name, str(source.resolve())], ["library/core", "library/std"])
             if arm:
                 build.link_stage(compiler, work, libraries + [name], name, dest / name, target=target)
             else:

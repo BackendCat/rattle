@@ -14,6 +14,7 @@ echo "28c8ecdd1abdf68c17d87b962b176458b3c00cf6e19b6eb7bab692b1baa77ef8  $archive
 tar -xJf "$archive" --strip-components=1 -C "$RUNNER_TEMP/seed" rattle-x86_64-linux/{rattle,antt}
 sudo bwrap --die-with-parent --unshare-net --unshare-pid --unshare-ipc --unshare-uts \
     --cap-drop ALL --cap-add CAP_SETUID --cap-add CAP_SETGID --clearenv --setenv PATH /usr/bin:/bin \
+    --symlink "$(readlink -f /usr/bin/awk)" /etc/alternatives/awk \
     --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
     --tmpfs /tmp --proc /proc --dev /dev --ro-bind "$RUNNER_TEMP/seed" /seed \
     --ro-bind "$PWD" /src --bind "$PWD/rattle/build" /src/rattle/build --chdir /src/rattle \
