@@ -4,6 +4,8 @@
 //! Native ARM64 Darwin runtime routines, Linux->Darwin syscall adapters, and Apple Silicon
 //! AAPCS64 FFI shim adapters (for `libantt_facade.dylib`).
 
+ghost { from Rattle.layout.specs.Interpreting use Learns, Owns };
+
 use crate::arm64::*;
 use crate::buf::*;
 use crate::darwin::*;
@@ -24,7 +26,10 @@ pub fn rt_key(id: u64) -> ItemKey {
     }
 }
 
-pub fn is_word_type(types: &mut Types<'_>, c: Concrete) -> bool {
+pub fn is_word_type(types: &mut Types<'_>, c: Concrete) -> bool
+    requires { Owns types.old c }
+    ensures learns { Learns types.old types.new λ _. ⊤ }
+{
     match types.view(c) {
         View::Scalar(Ty::Int(IntTy::U128 | IntTy::I128)) => false,
         View::Scalar(_) => true,
@@ -2882,7 +2887,9 @@ fn align_up_u64(v: u64, align: u64) -> u64 {
     v.saturating_add(mask) & !mask
 }
 
-fn scalar_float_format(types: &Types<'_>, c: Concrete) -> Option<bool> {
+fn scalar_float_format(types: &Types<'_>, c: Concrete) -> Option<bool>
+    requires { Owns types.now c }
+{
     match types.view(c) {
         View::Scalar(Ty::Float(Format::Binary32) | Ty::MaybeNan(Format::Binary32)) => Some(false),
         View::Scalar(Ty::Float(Format::Binary64) | Ty::MaybeNan(Format::Binary64)) => Some(true),
@@ -2892,7 +2899,11 @@ fn scalar_float_format(types: &Types<'_>, c: Concrete) -> Option<bool> {
 
 /// What C takes a value for. That is its type, but an enum with no fields is an integer to C: its tag.
 #[partial]
-fn to_c(types: &mut Types<'_>, c: Concrete) -> Concrete {
+fn to_c(types: &mut Types<'_>, c: Concrete) -> Concrete
+    requires { Owns types.old c }
+    ensures learns { Learns types.old types.new λ _. ⊤ }
+    ensures owned { Owns types.new result }
+{
     let tag = match types.view(c) {
         View::Instance(id) => match types.declaration(id) {
             Some(Declaration::Type(definition)) => definition.repr.tag,
@@ -2913,7 +2924,10 @@ fn to_c(types: &mut Types<'_>, c: Concrete) -> Concrete {
 /// Detect an AAPCS64 Homogeneous Floating-Point Aggregate (1..=4 fields all of `f32` or all of `f64`,
 /// packed without non-float fields or padding). Assumes `types.layout(root)` has already succeeded.
 #[partial]
-fn detect_hfa(types: &mut Types<'_>, root: Concrete, total_size: u64) -> Option<(bool, u32)> {
+fn detect_hfa(types: &mut Types<'_>, root: Concrete, total_size: u64) -> Option<(bool, u32)>
+    requires { Owns types.old root }
+    ensures learns { Learns types.old types.new λ _. ⊤ }
+{
     if total_size == 0 || total_size > 32 {
         return None;
     }

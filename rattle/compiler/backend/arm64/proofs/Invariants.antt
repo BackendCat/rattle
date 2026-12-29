@@ -1,0 +1,18 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget, ⊤
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.arm64_macos.crate.given use runtime-detect_hfa-given
+from Rattle.layout.specs.Interpreting use Learns, Owns
+from RattleUsable.Conditions use Each
+
+abbrev pub runtime-detect_hfa {𝓁} : runtime-detect_hfa-given {𝓁, 0}
+runtime-detect_hfa = record {
+  loop-stack = λ now. record {
+    learns : Learns now.args.types.old now.types.old λ _. ⊤;
+    owned : Each (λ entry. Owns now.types.old entry.1) now.stack;
+  };
+  loop-k = λ now. Each (λ entry. Owns now.types.old entry.1) now.stack;
+  loop-k-in-Instance = λ now. Each (λ entry. Owns now.types.old entry.1) now.stack;
+}
