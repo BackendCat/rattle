@@ -1,0 +1,63 @@
+name: Linux ARM64 system and stack tests
+on:
+  push:
+    branches: [measure/linux-arm64-2]
+permissions: {}
+concurrency:
+  group: linux-arm64-second-list
+  cancel-in-progress: false
+
+jobs:
+  cross:
+    if: github.repository == 'BackendCat/rattle'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash tools/linux-arm64-2/bootstrap.sh
+      - run: STACK_OUT="$PWD/programs/rust" stack/test.sh json http
+      - run: python3 -B tools/linux-arm64-2/extras.py cross
+      - run: bash tools/linux-arm64-2/loopback.sh cross
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs
+          path: |
+            programs/*.json
+            programs/bootstrap
+            programs/arm
+          if-no-files-found: error
+          retention-days: 7
+  arm:
+    needs: cross
+    if: github.repository == 'BackendCat/rattle'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+          path: programs
+      - run: uname -m && bash tools/linux-arm64-2/loopback.sh arm
+      - if: always()
+        run: |
+          STACK_OUT="$PWD/programs/rust" stack/test.sh json http
+          python3 -B tools/linux-arm64-2/extras.py arm
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: answers
+          path: |
+            answers.json
+            extras-arm.json
+            programs/extras.json
+          if-no-files-found: error
+          retention-days: 30
