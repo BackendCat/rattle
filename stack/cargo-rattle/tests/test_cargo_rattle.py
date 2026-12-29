@@ -37,9 +37,9 @@ cargo_rattle._toolchains_home = lambda: SCRIPT.parent / "no-such-home" / ".rattl
 
 
 def interface_package(*, windows=False):
-    """The stand-ins with std/*.rti model Linux or Windows, even when the tests run on a Mac.
-    Select both flags together and restore the host when this fixture ends."""
-    return unittest.mock.patch.multiple(cargo_rattle, IS_MAC=False, IS_WINDOWS=windows)
+    """The stand-ins with std/*.rti model x86-64 Linux or Windows, even when the tests run on a Mac.
+    Select x86-64 explicitly and restore the host when this fixture ends."""
+    return unittest.mock.patch.multiple(cargo_rattle, IS_MAC=False, IS_WINDOWS=windows, LINUX_MACHINE="x86_64")
 
 
 def run_cargo_rattle(*argv, by_cargo=True):

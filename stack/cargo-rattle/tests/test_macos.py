@@ -71,7 +71,7 @@ class MacTests(unittest.TestCase):
     def test_no_note_sends_a_system_without_proofs_to_a_proof(self):
         left_out = [("skip", "Trial build", "left out (--quick)", None)]
         for mac, windows in ((True, False), (False, True), (False, False)):
-            with self.subTest(mac=mac, windows=windows), mock.patch.multiple(m, IS_MAC=mac, IS_WINDOWS=windows):
+            with self.subTest(mac=mac, windows=windows), mock.patch.multiple(m, IS_MAC=mac, IS_WINDOWS=windows, LINUX_MACHINE="x86_64"):
                 linux = not mac and not windows
                 self.assertIn("run `cargo rattle prove`;" if linux else "run `cargo rattle prove`, not on this system yet;", m._plain_dialect_note())
                 self.assertIn("`cargo rattle prove` asks" if linux else "`cargo rattle prove`, not on this system yet, asks", m.exit_hint(-8))
