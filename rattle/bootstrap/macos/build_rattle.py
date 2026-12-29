@@ -379,6 +379,8 @@ def build_rattle_stage(
     skip_existing: bool = False,
     target: str | None = TARGET,
 ) -> tuple[Path, Path]:
+    if dylib_source is not None and not dylib_source.is_file():
+        sys.exit(f"there is no file {dylib_source} to take as libantt_facade.dylib")
     crates = compile_graph(compiler, "compiler/cli/rattle", stage_dir, jobs=jobs, skip_existing=skip_existing, target=target)
 
     # Generate antt.shims from compiler/antt
@@ -394,7 +396,7 @@ def build_rattle_stage(
     print(f"[shims] generated {shims_file} ({shims_file.stat().st_size:,} bytes)", flush=True)
 
     stage_dylib = stage_dir / "libantt_facade.dylib"
-    if dylib_source is not None and dylib_source.exists():
+    if dylib_source is not None:
         shutil.copy2(dylib_source, stage_dylib)
     else:
         build_facade_dylib(shims_file, stage_dylib)
@@ -426,7 +428,7 @@ def main() -> None:
     p_stage.add_argument("compiler", type=Path)
     p_stage.add_argument("stage_dir", type=Path)
     p_stage.add_argument("-j", "--jobs", type=int, default=8)
-    p_stage.add_argument("--dylib", type=Path, default=None)
+    p_stage.add_argument("--dylib", type=Path, default=None, help="take this libantt_facade.dylib, and build none")
     p_stage.add_argument("--skip-existing", action="store_true")
     for p in (p_check, p_stage):
         p.add_argument("--older-compiler", action="store_true",
