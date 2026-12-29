@@ -13443,6 +13443,15 @@ def _quarantined(path):
         return False
 
 
+def _quarantined_part(compiler):
+    """What carries the mark: the compiler, else the library beside it, which stays marked after `xattr -d` with
+    no `-r`. None for neither."""
+    for what, file in (("the compiler", compiler.exe), ("libantt_facade.dylib", compiler.exe.parent / "libantt_facade.dylib")):
+        if _quarantined(file):
+            return what
+    return None
+
+
 def _doctor_check_mac_package(compiler):
     """On a Mac: the library beside the compiler, and no quarantine mark on it. Anything else: None, no line."""
     if compiler is None or _platform.system() != "Darwin":
@@ -13451,19 +13460,21 @@ def _doctor_check_mac_package(compiler):
     if not (folder / "libantt_facade.dylib").is_file():
         return ("error", "Mac package", "libantt_facade.dylib is not beside %s" % compiler.exe.name,
                 "unpack %s again from %s and keep its files together" % (MACOS_PACKAGE, RELEASES))
-    if _quarantined(compiler.exe):
-        return ("error", "Mac package", "macOS has marked the compiler as downloaded from the internet",
+    marked = _quarantined_part(compiler)
+    if marked:
+        return ("error", "Mac package", "macOS has marked %s as downloaded from the internet" % marked,
                 "run `%s` once; the install script and Homebrew never set this mark, a browser download does"
                 % (QUARANTINE_FIX % shlex.quote(str(folder))))
-    return "ok", "Mac package", "the library is beside the compiler, and nothing is quarantined", None
+    return "ok", "Mac package", "the library is beside the compiler, and neither is quarantined", None
 
 
 def _doctor_check_compiler_runs(compiler):
     """The compiler answers --help, with something to read."""
     if compiler is None:
         return "skip", "Compiler runs", "no compiler", None
-    if _quarantined(compiler.exe):  # the start would wait for a dialog that has no way to say yes
-        return "skip", "Compiler runs", "not tried: macOS holds the compiler back (see Mac package)", None
+    marked = _quarantined_part(compiler)
+    if marked:  # the start would wait for a dialog that has no way to say yes
+        return "skip", "Compiler runs", "not tried: macOS holds %s back (see Mac package)" % marked, None
     again = ("unpack the compiler package again from %s; if it still fails, run `%s --help` "
              "and read what it says" % (_INSTALL_URL, compiler.exe))
     try:
