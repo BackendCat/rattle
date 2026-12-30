@@ -1,0 +1,13 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Rattle.arm64_macos.types use Copies, Fields, Repeated, Whole, data-Encoding as Encoding
+from Rattle.layout.specs.Interpreting use Known, Owns
+from RattleUsable.Conditions use Each
+
+-- A pending field carries its offset and type. The other tasks each use just one type.
+abbrev pub OwnsTask : Known → Encoding → Type 0
+OwnsTask types (Whole ty _ _) = Owns types ty
+OwnsTask types (Fields _ specs _ _) = Each (λ row. Owns types row.1) specs
+OwnsTask types (Repeated ty _ _ _ _ _) = Owns types ty
+OwnsTask types (Copies ty _ _ _ _ _) = Owns types ty

@@ -3812,6 +3812,11 @@ def _std_marker(std, lib):
     return std / lib / "src" / "lib.rt" if source_library(std) else std / (lib + ".rti")
 
 
+def _package_parts():
+    """The two parts of a compiler package that the texts of this script name."""
+    return "`rattle` and `%s/`" % _std_name()
+
+
 def _std_marker_text():
     return "library/std/src/lib.rt" if source_library() else "std/std.rti"
 
@@ -4298,8 +4303,9 @@ def run_doc_tests(package, args):
         todo = [t for t in chosen if t.flags.isdisjoint({"ignore", "test_harness"})]
         if todo and compiler is None:
             die("%d doc test%s in `%s`, and no compiler to run them: name a compiler package "
-                "(`rattle` and `std/`) with --compiler or $RATTLE_COMPILER, choose one with "
-                "`cargo rattle toolchain`, or leave them out with --no-doc" % (len(todo), "" if len(todo) == 1 else "s", name))
+                "(%s) with --compiler or $RATTLE_COMPILER, choose one with "
+                "`cargo rattle toolchain`, or leave them out with --no-doc" % (
+                    len(todo), "" if len(todo) == 1 else "s", name, _package_parts()))
         unknown = [d for d in crates[name][1] if d not in crates and d not in _DOC_LIBRARIES]
         if todo and unknown:
             die("`%s` depends on %s, which is not a crate of this package or of the compiler's "
@@ -4621,10 +4627,9 @@ def cmd_bench(args):
     crates = {name: (root, deps) for name, root, deps in doc_crates(package)}
     compiler = find_compiler(args.compiler)
     if compiler is None:
-        die("%d benchmark%s, and no compiler to build them: name a compiler package (`rattle` and "
-            "`std/`) with --compiler or $RATTLE_COMPILER, or choose one with `cargo rattle "
-            "toolchain`" % (len(chosen), "" if len(chosen) == 1
-                                                              else "s"))
+        die("%d benchmark%s, and no compiler to build them: name a compiler package (%s) "
+            "with --compiler or $RATTLE_COMPILER, or choose one with `cargo rattle toolchain`" % (
+                len(chosen), "" if len(chosen) == 1 else "s", _package_parts()))
     unknown = sorted({d for _, _, deps in doc_crates(package) for d in deps
                       if d not in crates and d not in _DOC_LIBRARIES})
     if unknown:
@@ -4929,9 +4934,9 @@ def _fuzz_build(package, name, file, args):
     crates = {n: (root, deps) for n, root, deps in doc_crates(package)}
     compiler = find_compiler(args.compiler)
     if compiler is None:
-        die("the fuzz target `%s` needs a compiler to build it: name a compiler package (`rattle` "
-            "and `std/`) with --compiler or $RATTLE_COMPILER, or choose one with `cargo rattle "
-            "toolchain`" % name)
+        die("the fuzz target `%s` needs a compiler to build it: name a compiler package (%s) "
+            "with --compiler or $RATTLE_COMPILER, or choose one with `cargo rattle toolchain`" % (
+                name, _package_parts()))
     unknown = sorted({d for _, _, deps in doc_crates(package) for d in deps
                       if d not in crates and d not in _DOC_LIBRARIES})
     if unknown:
@@ -13364,11 +13369,12 @@ def _macos_version():
     """The macOS version as text. A Python that was built for an old SDK says 10.16 for every later macOS, so then
     `sw_vers` is asked."""
     version = _platform.mac_ver()[0] or ""
-    if version.startswith("10.") or not version:
+    if version.startswith("10.") or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", version):
         try:
-            said = subprocess.run(["/usr/bin/sw_vers", "-productVersion"], capture_output=True, text=True,
-                                  timeout=5).stdout.strip()
-            if said:
+            done = subprocess.run(["/usr/bin/sw_vers", "-productVersion"], capture_output=True, text=True,
+                                  timeout=5)
+            said = done.stdout.strip()
+            if done.returncode == 0 and re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", said):
                 version = said
         except (OSError, subprocess.TimeoutExpired):
             pass
@@ -13377,9 +13383,12 @@ def _macos_version():
 
 def _doctor_check_macos_version():
     version = _macos_version()
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", version):
+        return ("warning", "macOS", version, "cannot determine the macOS version: run `sw_vers`; "
+                "the compiler needs macOS %d or newer" % MACOS_OLDEST)
     major = version.split(".")[0]
-    if major.isdigit() and int(major) < MACOS_OLDEST:
-        if major == "10" and version.startswith("10.16"):
+    if int(major) < MACOS_OLDEST:
+        if major == "10" and version.split(".")[:2] == ["10", "16"]:
             return ("warning", "macOS", "%s (a Python for an old SDK says this for every later macOS)" % version,
                     "the compiler needs macOS %d or newer: run `sw_vers` to see which this is" % MACOS_OLDEST)
         return ("error", "macOS", version, "the compiler and the programs it builds need macOS %d or newer: "
@@ -13489,6 +13498,15 @@ def _quarantined(path):
         return False
 
 
+def _quarantined_part(compiler):
+    """What carries the mark: the compiler, else the library beside it, which stays marked after `xattr -d` with
+    no `-r`. None for neither."""
+    for what, file in (("the compiler", compiler.exe), ("libantt_facade.dylib", compiler.exe.parent / "libantt_facade.dylib")):
+        if _quarantined(file):
+            return what
+    return None
+
+
 def _doctor_check_mac_package(compiler):
     """On a Mac: the library beside the compiler, and no quarantine mark on it. Anything else: None, no line."""
     if compiler is None or _platform.system() != "Darwin":
@@ -13497,19 +13515,21 @@ def _doctor_check_mac_package(compiler):
     if not (folder / "libantt_facade.dylib").is_file():
         return ("error", "Mac package", "libantt_facade.dylib is not beside %s" % compiler.exe.name,
                 "unpack %s again from %s and keep its files together" % (MACOS_PACKAGE, RELEASES))
-    if _quarantined(compiler.exe):
-        return ("error", "Mac package", "macOS has marked the compiler as downloaded from the internet",
+    marked = _quarantined_part(compiler)
+    if marked:
+        return ("error", "Mac package", "macOS has marked %s as downloaded from the internet" % marked,
                 "run `%s` once; the install script and Homebrew never set this mark, a browser download does"
                 % (QUARANTINE_FIX % shlex.quote(str(folder))))
-    return "ok", "Mac package", "the library is beside the compiler, and nothing is quarantined", None
+    return "ok", "Mac package", "the library is beside the compiler, and neither is quarantined", None
 
 
 def _doctor_check_compiler_runs(compiler):
     """The compiler answers --help, with something to read."""
     if compiler is None:
         return "skip", "Compiler runs", "no compiler", None
-    if _quarantined(compiler.exe):  # the start would wait for a dialog that has no way to say yes
-        return "skip", "Compiler runs", "not tried: macOS holds the compiler back (see Mac package)", None
+    marked = _quarantined_part(compiler)
+    if marked:  # the start would wait for a dialog that has no way to say yes
+        return "skip", "Compiler runs", "not tried: macOS holds %s back (see Mac package)" % marked, None
     again = ("unpack the compiler package again from %s; if it still fails, run `%s --help` "
              "and read what it says" % (_INSTALL_URL, compiler.exe))
     try:
@@ -17325,7 +17345,7 @@ def main():
     _feature_flags(p)
     p.add_argument("--manifest-path", metavar="FILE", help="the Rattle.json to read")
     p.add_argument("--target-dir", metavar="DIR", help="the folder that `prove` wrote to")
-    p.add_argument("--compiler", metavar="DIR", help="the folder with `rattle` and `std/` that `prove` "
+    p.add_argument("--compiler", metavar="DIR", help="the folder with " + _package_parts() + " that `prove` "
                    "used: a verdict counts only if this compiler and its proof kit are the ones that made it")
     p.set_defaults(fn=cmd_status)
 
@@ -17447,7 +17467,7 @@ def main():
     p.add_argument("--no-doc", action="store_true",
                    help="do not run the doc tests after the test targets")
     p.add_argument("--compiler", metavar="DIR",
-                   help="the folder with `rattle` and `std/` that builds the doc tests "
+                   help="the folder with " + _package_parts() + " that builds the doc tests "
                         "(default: the active toolchain)")
     p.add_argument("-j", "--jobs", type=int, default=min(4, os.cpu_count() or 1), metavar="N",
                    help="build this many doc tests at once (default: %(default)s)")
@@ -17476,7 +17496,7 @@ def main():
                    help="run the program for this long before timing, at least once "
                         "(default: %(default)s)")
     p.add_argument("--compiler", metavar="DIR",
-                   help="the folder with `rattle` and `std/` that builds the benchmarks "
+                   help="the folder with " + _package_parts() + " that builds the benchmarks "
                         "(default: the active toolchain)")
     p.add_argument("--locked", action="store_true",
                    help="fail unless Rattle.lock.json agrees with Rattle.json (see `lock --locked`)")
@@ -17522,7 +17542,7 @@ def main():
                    "the target is deterministic")
     q.add_argument("--timeout", type=float, default=_FUZZ_TIMEOUT, metavar="SECONDS",
                    help="one run that takes longer is a crash (default: %(default)s)")
-    q.add_argument("--compiler", metavar="DIR", help="the folder with `rattle` and `std/` "
+    q.add_argument("--compiler", metavar="DIR", help="the folder with " + _package_parts() + " "
                    "(default: the active toolchain)")
     q.set_defaults(fn=cmd_fuzz_run)
     q = fz.add_parser("tmin", help="shrink a crashing input")
@@ -17531,7 +17551,7 @@ def main():
     q.add_argument("--runs", type=int, default=_FUZZ_TMIN_RUNS, metavar="N",
                    help="the most attempts (default: %(default)s)")
     q.add_argument("--timeout", type=float, default=_FUZZ_TIMEOUT, metavar="SECONDS")
-    q.add_argument("--compiler", metavar="DIR", help="the folder with `rattle` and `std/` "
+    q.add_argument("--compiler", metavar="DIR", help="the folder with " + _package_parts() + " "
                    "(default: the active toolchain)")
     q.set_defaults(fn=cmd_fuzz_tmin)
 
@@ -17662,7 +17682,7 @@ def main():
         p.add_argument("--target-dir", metavar="DIR", help="where the output goes "
                        "(default: target, beside Rattle.json)")
         p.add_argument("--compiler", metavar="PATH", help="the folder of a compiler package "
-                       "(`rattle` and `std/`), or its `rattle` (default: $RATTLE_COMPILER, the "
+                       "(" + _package_parts() + "), or its `rattle` (default: $RATTLE_COMPILER, the "
                        "`rattle` on PATH, then a package in ~/Downloads, ~/.rattle or beside "
                        "this script)")
         p.add_argument("--locked", action="store_true",
@@ -17794,7 +17814,7 @@ def main():
     p.add_argument("--features", action="append", metavar="LIST", help="turn on these features (comma or space)")
     p.add_argument("--no-default-features", action="store_true", help="leave out the default features")
     p.add_argument("--all-features", action="store_true", help="turn on every feature (also the optional crates)")
-    p.add_argument("--compiler", metavar="PATH", help="the folder of a compiler package (`rattle` and `std/`) or "
+    p.add_argument("--compiler", metavar="PATH", help="the folder of a compiler package (" + _package_parts() + ") or "
                    "its `rattle` (default: $RATTLE_COMPILER, the `rattle` on PATH, then a package in ~/Downloads, "
                    "~/.rattle or beside this script)")
     p.add_argument("--target-dir", metavar="DIR", help="where the copy goes (default: target, in the folder)")
@@ -17825,7 +17845,7 @@ def main():
                                   "rattle-toolchain.toml pins.")
     q.add_argument("name", nargs="?", metavar="NAME|VERSION")
     q.add_argument("archive", nargs="?", metavar="ARCHIVE", help="a .tar.gz, .tar.xz, .tar.bz2 "
-                   "or .zip with `rattle` and `std/`: a file or an https:// URL")
+                   "or .zip with " + _package_parts() + ": a file or an https:// URL")
     q.add_argument("--sha256", metavar="HEX", help="the sha256 of ARCHIVE (required with it)")
     q.add_argument("--force", action="store_true", help="replace a toolchain of that name")
     q.add_argument("--offline", action="store_true", help="never open a network connection")
@@ -17835,7 +17855,7 @@ def main():
     q.set_defaults(fn=lambda a: run_refusals(cmd_toolchain_update, a))
     q = tc.add_parser("link", help="use a compiler folder that you built, under a name")
     q.add_argument("name", metavar="NAME")
-    q.add_argument("folder", metavar="DIR", help="the folder with `rattle` and `std/`; it stays "
+    q.add_argument("folder", metavar="DIR", help="the folder with " + _package_parts() + "; it stays "
                    "where it is")
     q.set_defaults(fn=cmd_toolchain_link)
     q = tc.add_parser("uninstall", help="remove toolchains (of a linked one, only the link)")

@@ -3,6 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests of how build_rattle.py builds libantt_facade.dylib, and of its errors. They need no Rattle compiler."""
 
+import argparse
+import contextlib
+import importlib.machinery
+import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -124,6 +129,59 @@ class Reuse(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "interrupted"):
             self.compile(None, skip=False, fail=True)
         self.assertEqual(self.compile(None), ["mir"])
+
+
+class GivenFacade(unittest.TestCase):
+    def stage(self, folder, *arguments):
+        """`build-rattle` with its steps left out: what it took as the library, and whether it built one."""
+        calls = []
+
+        def write(out):
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(b"built")
+            return out
+
+        step = lambda compiler, stage_dir, *rest: write(stage_dir / "antt.shims")
+        words = ["build_rattle.py", "build-rattle", str(folder / "rattle"), str(folder / "stage"), *arguments]
+        with mock.patch.multiple(build, compile_graph=lambda *a, **k: calls.append("compile"), run_step=step, link_stage=lambda *a, **k: None,
+                                 build_facade_dylib=lambda shims, out: write(out)), mock.patch.object(sys, "argv", words):
+            try:
+                build.main()
+            except SystemExit as stop:
+                return calls, stop.code
+        return calls, (folder / "stage/libantt_facade.dylib").read_bytes()
+
+    def test_a_given_library_is_taken_and_one_that_is_missing_is_refused_before_any_work(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp).resolve()
+            (folder / "given.dylib").write_bytes(b"given")
+            self.assertEqual(self.stage(folder, "--dylib", str(folder / "given.dylib")), (["compile"], b"given"))
+            self.assertEqual(self.stage(folder), (["compile"], b"built"))
+            for wrong in (folder / "givne.dylib", folder):  # a folder is no library either
+                with self.subTest(wrong=wrong):
+                    calls, said = self.stage(folder, "--dylib", str(wrong))
+                    self.assertEqual((calls, said), ([], f"there is no file {wrong} to take as libantt_facade.dylib"))
+
+
+class SelfHost(unittest.TestCase):
+    def test_it_names_the_library_only_if_there_is_one(self):
+        script = Path(build.__file__).with_name("rattle-macos")
+        tool = importlib.util.module_from_spec(importlib.util.spec_from_loader(
+            "rattle_macos", importlib.machinery.SourceFileLoader("rattle_macos", str(script))))
+        tool.__spec__.loader.exec_module(tool)
+        with tempfile.TemporaryDirectory() as temp:
+            library = Path(temp).resolve() / "build/libantt_facade.dylib"
+            library.parent.mkdir()
+            for present in (False, True):
+                if present:
+                    library.touch()
+                with self.subTest(present=present), mock.patch.object(tool, "REPO_DIR", library.parents[1]), \
+                        mock.patch.object(tool.subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()):
+                    tool.cmd_selfhost(argparse.Namespace(jobs=8))
+                stages = [call.args[0] for call in run.call_args_list if "build-rattle" in call.args[0]]
+                self.assertEqual(len(stages), 2)
+                for stage in stages:
+                    self.assertEqual([stage[i + 1] for i, word in enumerate(stage) if word == "--dylib"], [str(library)] if present else [])
 
 
 class OlderCompiler(unittest.TestCase):

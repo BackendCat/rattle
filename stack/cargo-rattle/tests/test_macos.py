@@ -95,6 +95,46 @@ class MacTests(unittest.TestCase):
             self.assertEqual(m.compiler_names(), ("rattle", "rattle-aarch64-macos", "arm64-macos"))
         self.assertEqual(m.MACOS_PACKAGE, "rattle-aarch64-macos.tar.gz")
 
+    def test_a_text_names_the_folders_that_the_package_of_this_system_has(self):
+        """The Mac package has `library/`, the library's sources, and no `std/`."""
+        asks = [("build",), ("try",), ("test",), ("bench",), ("status",), ("fuzz", "run"), ("fuzz", "tmin"),
+                ("toolchain", "install"), ("toolchain", "link")]
+        for mac, folder, other in ((True, "library", "std"), (False, "std", "library")):
+            for words in asks:
+                with self.subTest(mac=mac, words=words), mock.patch.multiple(m, IS_MAC=mac, IS_WINDOWS=False):
+                    code, out, err = run_cargo_rattle(*words, "--help")
+                    self.assertEqual(code, 0, out + err)
+                    text = " ".join(out.split())
+                    self.assertIn("`rattle` and `%s/`" % folder, text)
+                    self.assertNotIn("`%s/`" % other, text)
+
+    def test_a_refusal_for_want_of_a_compiler_names_the_folders_of_this_system(self):
+        crates = [("app", Path("src/lib.rt"), [])]
+        for mac, folder in ((True, "library"), (False, "std")):
+            with self.subTest(mac=mac), mock.patch.multiple(
+                    m, IS_MAC=mac, IS_WINDOWS=False, find_compiler=lambda chosen: None, doc_crates=lambda package: crates):
+                with self.assertRaises(SystemExit) as stop:
+                    m._fuzz_build("app", "parse", Path("fuzz/parse.rt"), mock.Mock(compiler=None))
+                self.assertIn("a compiler package (`rattle` and `%s/`) with --compiler" % folder, str(stop.exception))
+
+    def test_doc_tests_and_benchmarks_without_a_compiler_name_the_folders_of_this_system(self):
+        with tempfile.TemporaryDirectory() as tmp, _cwd(Path(tmp)):
+            code, out, err = run_cargo_rattle("new", "--lib", "hello")
+            self.assertEqual(code, 0, out + err)
+            package = Path(tmp) / "hello"
+            (package / "src" / "lib.rt").write_text("/// ```\n/// assert!(true);\n/// ```\npub fn one() -> u8 { 1 }\n",
+                                                    encoding="utf-8")
+            (package / "benches").mkdir()
+            (package / "benches" / "speed.rt").write_text("fn main() {}\n", encoding="utf-8")
+            with _cwd(package):
+                for mac, folder in ((True, "library"), (False, "std")):
+                    for words, says in ((("test", "--doc"), "no compiler to run them"), (("bench",), "no compiler to build them")):
+                        with self.subTest(mac=mac, words=words), mock.patch.multiple(
+                                m, IS_MAC=mac, IS_WINDOWS=False, find_compiler=lambda chosen: None):
+                            code, out, err = run_cargo_rattle(*words)
+                            self.assertNotEqual(code, 0, out + err)
+                            self.assertIn("%s: name a compiler package (`rattle` and `%s/`) with --compiler" % (says, folder), err)
+
     def test_a_compiler_for_the_mac_is_foreign_and_not_windows(self):
         with tempfile.TemporaryDirectory() as tmp:
             compiler = _compiler(tmp)

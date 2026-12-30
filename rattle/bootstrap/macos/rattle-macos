@@ -13,7 +13,9 @@ Subcommands:
 """
 
 import argparse
+import errno
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -67,12 +69,29 @@ def make_stage0_manifest(main_rt: Path, profile: str, dest: Path) -> None:
     dest.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def refuse_what_stage0_lacks(args: argparse.Namespace, why: str) -> None:
+    """Stage 0 writes one kind of executable: an option that asks for another is refused, not dropped."""
+    given = [f"--target {args.target}"] if args.target != "arm64-macos" else []
+    given += [option for option in ("--cpu", "--image", "--dynamic-linker", "--crate-name")
+              if getattr(args, option[2:].replace("-", "_"), None)]
+    if given:
+        sys.exit(f"rattle-macos: Stage 0 builds this, since {why}. It makes an arm64-macos executable and takes no {', '.join(given)}")
+
+
 def cmd_build(args: argparse.Namespace) -> None:
     src = Path(args.input).resolve()
     out = Path(args.output).resolve()
+    why = ("--stage0 asks for it" if args.stage0 else f"{src.name} is a manifest" if src.suffix != ".rt"
+           else f"there is no {RATTLE_BIN}" if not RATTLE_BIN.exists() else None)
+    if why:
+        refuse_what_stage0_lacks(args, why)
+        if not ANTT.exists():
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(ANTT))
+    elif args.work:
+        sys.exit("rattle-macos: --work is a folder for Stage 0, and build/rattle builds this. Leave --work out, or give --stage0")
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    if args.stage0 or not RATTLE_BIN.exists() or src.suffix != ".rt":
+    if why:
         with tempfile.TemporaryDirectory(prefix="rattle-manifest-") as tmp:
             if src.suffix == ".rt":
                 manifest = Path(tmp) / "crates.manifest"
@@ -185,12 +204,13 @@ def cmd_selfhost(args: argparse.Namespace) -> None:
     s3 = REPO_DIR / "build/stage3"
     s4 = REPO_DIR / "build/stage4"
     dylib = REPO_DIR / "build/libantt_facade.dylib"
+    given = ["--dylib", str(dylib)] if dylib.is_file() else []  # without one, each stage builds its own
     subprocess.run(
-        [sys.executable, str(MACOS_DIR / "build_rattle.py"), "build-rattle", str(compiler), str(s3), "--dylib", str(dylib), "-j", str(args.jobs)],
+        [sys.executable, str(MACOS_DIR / "build_rattle.py"), "build-rattle", str(compiler), str(s3), *given, "-j", str(args.jobs)],
         check=True,
     )
     subprocess.run(
-        [sys.executable, str(MACOS_DIR / "build_rattle.py"), "build-rattle", str(s3 / "rattle"), str(s4), "--dylib", str(dylib), "-j", str(args.jobs)],
+        [sys.executable, str(MACOS_DIR / "build_rattle.py"), "build-rattle", str(s3 / "rattle"), str(s4), *given, "-j", str(args.jobs)],
         check=True,
     )
     subprocess.run(["cmp", str(s3 / "rattle"), str(s4 / "rattle")], check=True)
@@ -363,7 +383,20 @@ def main() -> None:
     ps.set_defaults(func=cmd_selftest)
 
     args = ap.parse_args()
-    args.func(args)
+    try:
+        args.func(args)
+    except subprocess.CalledProcessError as error:
+        # Of a Python command, the script says more than the name of Python.
+        words = [str(word) for word in error.cmd]
+        name = Path(next(word for word in words if word != sys.executable and not word.startswith("-"))).name
+        if error.returncode < 0:
+            sys.exit(f"rattle-macos: {name} was ended by signal {-error.returncode}")
+        print(f"rattle-macos: {name} ended with status {error.returncode}", file=sys.stderr)
+        sys.exit(error.returncode)
+    except FileNotFoundError as error:
+        if error.filename not in (str(ANTT), str(ANTT_CORE)):
+            raise
+        sys.exit(f"rattle-macos: there is no {error.filename}. To build it: cd {shlex.quote(str(REPO_DIR / 'antt'))} && cargo build --release -p antt -p antt-core")
 
 
 if __name__ == "__main__":

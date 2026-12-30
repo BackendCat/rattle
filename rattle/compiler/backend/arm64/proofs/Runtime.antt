@@ -1,0 +1,102 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Runtime {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
+use Rattle.arm64_macos.crate.needs {𝓁} as goal
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.layout.specs.Interpreting use Known, Learns, Owns
+from Rattle.layout.specs.Lemmas.Lists use each_of_none, each_with_last
+from Rattle.layout.specs.Shape use at_field
+from Rattle.layout.types use concrete-Concrete as Concrete
+from RattleLanguage.Proofs.Usable.Lists use each_cons, each_rest
+from RattleUsable.Conditions use Each
+from native.List use length, take
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} where
+  pub each_prefix : (P : A → Type 0) (n : ℕ) (xs : List A) → Each P xs → Each P (take n xs)
+  each_prefix P zero _ _ = each_of_none P
+  each_prefix P (suc _) [] _ = each_of_none P
+  each_prefix P (suc n) (x ∷ xs) each =
+      each_cons P x (take n xs) (each x (0, refl))
+        (each_prefix P n xs (each_rest P x xs each))
+
+  first_variant : (P : A → Type 0) (variants : List (List A)) (index : ℕ) (a : A)
+      → Each (Each P) variants
+      → at_field variants 0 index ≡ some a
+      → P a
+  first_variant _ [] _ _ _ never = absurd (cc only never)
+  first_variant _ (fields ∷ _) index a each found = each fields (0, refl) a (index, found)
+
+-- Popping one entry leaves a prefix. Computing its layout keeps every handle in the prefix.
+rest_owned : {old new : Known} {P : Meaning → Type 0} {before after : List (ℕ × Concrete)}
+    → Each (λ entry. Owns old entry.1) before
+    → after ≡ take (length before - 1) before
+    → Learns old new P
+    → Each (λ entry. Owns new entry.1) after
+rest_owned owned rest learns =
+    rw rest (λ entry at. learns.owns _ (each_prefix _ _ _ owned entry at))
+
+pub runtime-detect_hfa-layout-requires : goal.runtime-detect_hfa-layout-requires-goal
+runtime-detect_hfa-layout-requires known =
+    known.loop-stack.invariant.owned _ (_, sym known.pop.ensures.last ∙ known.in-Some.is)
+
+pub runtime-detect_hfa-view-requires : goal.runtime-detect_hfa-view-requires-goal
+runtime-detect_hfa-view-requires known =
+    known.layout.ensures.value.owns _
+      (known.loop-stack.invariant.owned _ (_, sym known.pop.ensures.last ∙ known.in-Some.is))
+
+pub runtime-detect_hfa-loop-stack-preserved : goal.runtime-detect_hfa-loop-stack-preserved-goal
+runtime-detect_hfa-loop-stack-preserved known = record {
+  learns = grind_qf;
+  owned = rest_owned known.loop-stack.invariant.owned known.pop.ensures.rest known.layout.ensures.value;
+}
+
+pub runtime-detect_hfa-loop-k-init : goal.runtime-detect_hfa-loop-k-init-goal
+runtime-detect_hfa-loop-k-init known entry at =
+    known.layout-in-Array.ensures.value.owns _
+      (rest_owned known.loop-stack.invariant.owned known.pop.ensures.rest known.layout.ensures.value
+        entry at)
+
+pub runtime-detect_hfa-loop-k-preserved : goal.runtime-detect_hfa-loop-k-preserved-goal
+runtime-detect_hfa-loop-k-preserved known =
+    rw known.push-in-Array.ensures.value
+      (each_with_last _ _ _ known.loop-k.invariant
+        (known.layout-in-Array.ensures.value.owns _
+          (rw known.in-Array.is at known.view.ensures.owned)))
+
+pub runtime-detect_hfa-loop-k-in-Instance-init :
+    goal.runtime-detect_hfa-loop-k-in-Instance-init-goal
+runtime-detect_hfa-loop-k-in-Instance-init known =
+    rest_owned known.loop-stack.invariant.owned known.pop.ensures.rest known.layout.ensures.value
+
+pub runtime-detect_hfa-loop-k-in-Instance-preserved :
+    goal.runtime-detect_hfa-loop-k-in-Instance-preserved-goal
+runtime-detect_hfa-loop-k-in-Instance-preserved known =
+    let ready = rw known.in-Some-try_shape.is at known.try_shape-shape.ensures.owned in
+    let field = rw known.in-Some-field.is at known.field-foff.ensures.ty in
+    rw known.push-in-Instance.ensures.value
+      (each_with_last _ _ _ known.loop-k-in-Instance.invariant
+        (first_variant _ _ _ _ ready (sym field)).0)
+
+pub runtime-detect_hfa-loop-stack-preserved-2 : goal.runtime-detect_hfa-loop-stack-preserved-2-goal
+runtime-detect_hfa-loop-stack-preserved-2 known =
+    let rest = rest_owned known.loop-stack.invariant.owned known.pop.ensures.rest
+                 known.layout.ensures.value in
+    record {
+      learns = grind_qf;
+      owned = elim known.after-match-view.branch [
+        | inl way ↦
+            rw (way.types-is, way.stack-is, way.push-in-MaybeUninit.ensures.value)
+              (each_with_last _ _ _ rest (rw way.in-MaybeUninit.is at known.view.ensures.owned))
+        | inr (inl way) ↦ rw (way.types-is, way.stack-is) way.loop-k.invariant
+        | inr (inr (inl way)) ↦ rw (way.types-is, way.stack-is) way.loop-k-in-Instance.invariant
+        | inr (inr (inr (inl way))) ↦ rw (way.types-is, way.stack-is) rest
+        | inr (inr (inr (inr way))) ↦ rw (way.types-is, way.stack-is) rest
+      ];
+    }

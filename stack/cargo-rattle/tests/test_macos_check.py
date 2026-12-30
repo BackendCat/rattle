@@ -460,6 +460,25 @@ class DoctorTests(unittest.TestCase):
             # make it quote the path, and this used to expect it bare.
             self.assertIn("xattr -dr com.apple.quarantine %s" % shlex.quote(tmp), fix)
 
+    def test_a_mark_on_the_library_alone_is_an_error_too(self):
+        """The mark goes from the compiler alone with `xattr -d` and no `-r`."""
+        def run(command, **_):
+            return subprocess.CompletedProcess(command, 0 if Path(command[-1]).name in self.marked else 1, b"", b"")
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(m._platform, "system", return_value="Darwin"), \
+                mock.patch.object(m.subprocess, "run", run):
+            compiler = self._mac_package(tmp)
+            for self.marked, says in ((("libantt_facade.dylib",), "marked libantt_facade.dylib as"),
+                                      (("rattle",), "marked the compiler as"),
+                                      (("rattle", "libantt_facade.dylib"), "marked the compiler as")):
+                status, _, detail, fix = m._doctor_check_mac_package(compiler)
+                self.assertEqual(status, "error", detail)
+                self.assertIn(says, detail)
+                self.assertIn("xattr -dr com.apple.quarantine %s" % shlex.quote(tmp), fix)
+                held = says.removeprefix("marked ").removesuffix(" as")
+                self.assertEqual(m._doctor_check_compiler_runs(compiler)[::2],
+                                 ("skip", "not tried: macOS holds %s back (see Mac package)" % held))
+
     def test_a_clean_package_is_ok_and_a_missing_library_is_an_error(self):
         clean = subprocess.CompletedProcess([], 1, stdout=b"", stderr=b"No such xattr")
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(m._platform, "system", return_value="Darwin"), \

@@ -3,6 +3,9 @@
 
 //! Statics, descriptors, vtables (dyn tables), thread locals, interning, and pointer relocations.
 
+ghost { from Rattle.layout.specs.Interpreting use Learns, Owns };
+ghost { from RattleUsable.Conditions use Each };
+
 use crate::buf::*;
 use base::ItemId;
 use layout::{Concrete, Environment, Types, View};
@@ -260,7 +263,10 @@ pub fn encode_constant(
     base: usize,
     relocs: &mut Vec<PtrReloc>,
     interner: &mut Interner,
-) -> Result<(), String> {
+) -> Result<(), String>
+    requires { Owns types.old ty }
+    ensures learns { Learns types.old types.new λ _. ⊤ }
+{
     // The outermost constant is borrowed. Those inside it are pending.
     let mut pending = Vec::new();
     encode_one(types, env, ty, constant, buf, base, relocs, interner, &mut pending)?;
@@ -323,7 +329,12 @@ fn encode_one<'a>(
     relocs: &mut Vec<PtrReloc>,
     interner: &mut Interner,
     pending: &mut Vec<Encoding<'a>>,
-) -> Result<(), String> {
+) -> Result<(), String>
+    requires ty_owned { Owns types.old ty }
+    requires pending_owned { Each (specs.OwnsTask types.old) pending.old }
+    ensures learns { Learns types.old types.new λ _. ⊤ }
+    ensures pending_owned { Each (specs.OwnsTask types.new) pending.new }
+{
     match constant {
         Constant::Scalar(_, bits) => {
             let layout = types
@@ -494,7 +505,9 @@ pub fn encode_static(
     types: &mut Types<'_>,
     item: &Static<'_>,
     interner: &mut Interner,
-) -> Result<EncodedData, String> {
+) -> Result<EncodedData, String>
+    ensures learns { Learns types.old types.new λ _. ⊤ }
+{
     let generics = Generics {
         parameter_count: 0,
         terms: item.terms.clone(),
@@ -541,7 +554,9 @@ pub fn encode_descriptor(callee_id: u64) -> EncodedData {
 
 /// The trait of a table that code can open: one of an impl with all its arguments.
 #[partial]
-pub fn trait_of(types: &Types<'_>, target: Concrete) -> Option<u64> {
+pub fn trait_of(types: &Types<'_>, target: Concrete) -> Option<u64>
+    requires { Owns types.now target }
+{
     let View::Witness(impl_id) = types.view(target) else {
         return None;
     };
@@ -562,7 +577,11 @@ pub fn encode_table(
     types: &mut Types<'_>,
     target: Concrete,
     interner: &mut Interner,
-) -> Result<EncodedData, String> {
+) -> Result<EncodedData, String>
+    requires { Owns types.old target }
+    ensures learns { Learns types.old types.new λ _. ⊤ }
+    ensures owned { Owns types.new target }
+{
     if let View::Witness(impl_id) = types.view(target) {
         if let Some(Declaration::Impl(imp)) = types.declaration(impl_id) {
             let trait_id = imp.trait_id;

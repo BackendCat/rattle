@@ -1,0 +1,72 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget, ⊤
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.arm64_macos.crate.given use
+    data-encode_constant-given, data-encode_one-given, data-encode_table-given,
+    runtime-detect_hfa-given, runtime-emit_export_trampoline-given, runtime-emit_foreign_adapter-given
+from Rattle.arm64_macos.specs use OwnsTask
+from Rattle.layout.specs.Interpreting use Learns, Owns, OwnsAll
+from RattleUsable.Conditions use Each
+
+abbrev pub runtime-detect_hfa {𝓁} : runtime-detect_hfa-given {𝓁, 0}
+runtime-detect_hfa = record {
+  loop-stack = λ now. record {
+    learns : Learns now.args.types.old now.types.old λ _. ⊤;
+    owned : Each (λ entry. Owns now.types.old entry.1) now.stack;
+  };
+  loop-k = λ now. Each (λ entry. Owns now.types.old entry.1) now.stack;
+  loop-k-in-Instance = λ now. Each (λ entry. Owns now.types.old entry.1) now.stack;
+}
+
+abbrev pub runtime-emit_foreign_adapter {𝓁} : runtime-emit_foreign_adapter-given {𝓁, 0}
+runtime-emit_foreign_adapter = record {
+  loop-g = λ now. Each (Owns now.types.old) now.g_args;
+  loop-pty = λ now. record {
+    learns : Learns now.args.types.old now.types.old λ _. ⊤;
+    owns : OwnsAll now.types.old now.env;
+  };
+  loop-part = λ _. ⊤;
+  loop-k = λ _. ⊤;
+  loop-ai = λ _. ⊤;
+  loop-ai-2 = λ _. ⊤;
+  loop-k-else-ret_is_word = λ _. ⊤;
+}
+
+abbrev pub runtime-emit_export_trampoline {𝓁} : runtime-emit_export_trampoline-given {𝓁, 0}
+runtime-emit_export_trampoline = record {
+  loop-g = λ now. Each (Owns now.types.old) now.g_args;
+  loop-pty = λ now. record {
+    learns : Learns now.args.types.old now.types.old λ _. ⊤;
+    owns : OwnsAll now.types.old now.env;
+  };
+  loop-k = λ _. ⊤;
+  loop-k-2 = λ _. ⊤;
+  loop-ai = λ _. ⊤;
+  loop-j = λ _. ⊤;
+  loop-ai-2 = λ _. ⊤;
+  loop-j-else-ret_is_word = λ _. ⊤;
+}
+
+abbrev pub data-encode_table {𝓁} : data-encode_table-given {𝓁, 0}
+data-encode_table = record {
+  loop-i = λ now. Learns now.args.types.old now.types.old λ _. ⊤;
+}
+
+abbrev pub data-encode_constant {𝓁} : data-encode_constant-given {𝓁, 0}
+data-encode_constant = record {
+  loop-pending = λ now. record {
+    learns : Learns now.args.types.old now.types.old λ _. ⊤;
+    owns : Each (OwnsTask now.types.old) now.pending;
+  };
+  loop-idx = λ _. ⊤;
+  loop-b = λ _. ⊤;
+}
+
+abbrev pub data-encode_one {𝓁} : data-encode_one-given {𝓁, 0}
+data-encode_one = record {
+  loop-idx = λ _. ⊤;
+  loop-i = λ _. ⊤;
+  loop-fi = λ now. Each (λ row. Owns now.types.old row.1) now.specs;
+}
