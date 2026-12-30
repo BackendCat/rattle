@@ -13323,11 +13323,12 @@ def _macos_version():
     """The macOS version as text. A Python that was built for an old SDK says 10.16 for every later macOS, so then
     `sw_vers` is asked."""
     version = _platform.mac_ver()[0] or ""
-    if version.startswith("10.") or not version:
+    if version.startswith("10.") or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", version):
         try:
-            said = subprocess.run(["/usr/bin/sw_vers", "-productVersion"], capture_output=True, text=True,
-                                  timeout=5).stdout.strip()
-            if said:
+            done = subprocess.run(["/usr/bin/sw_vers", "-productVersion"], capture_output=True, text=True,
+                                  timeout=5)
+            said = done.stdout.strip()
+            if done.returncode == 0 and re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", said):
                 version = said
         except (OSError, subprocess.TimeoutExpired):
             pass
@@ -13336,9 +13337,12 @@ def _macos_version():
 
 def _doctor_check_macos_version():
     version = _macos_version()
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", version):
+        return ("warning", "macOS", version, "cannot determine the macOS version: run `sw_vers`; "
+                "the compiler needs macOS %d or newer" % MACOS_OLDEST)
     major = version.split(".")[0]
-    if major.isdigit() and int(major) < MACOS_OLDEST:
-        if major == "10" and version.startswith("10.16"):
+    if int(major) < MACOS_OLDEST:
+        if major == "10" and version.split(".")[:2] == ["10", "16"]:
             return ("warning", "macOS", "%s (a Python for an old SDK says this for every later macOS)" % version,
                     "the compiler needs macOS %d or newer: run `sw_vers` to see which this is" % MACOS_OLDEST)
         return ("error", "macOS", version, "the compiler and the programs it builds need macOS %d or newer: "
