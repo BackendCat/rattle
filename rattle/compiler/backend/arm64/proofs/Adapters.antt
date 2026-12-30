@@ -1,0 +1,142 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use Result, ThisTarget, ⊤
+mod Adapters {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.arm64_macos.crate.needs {𝓁} as goal
+from Rattle.layout.specs.Interpreting use Known, Learns, OwnsAll
+from Rattle.layout.specs.Lemmas.Lists use each_with_last
+from Rattle.layout.specs.Lemmas.Ranges use knows_scalar
+from Rattle.layout.types use concrete-Concrete as Concrete, error-Error as Error
+from RattleLemmas.Proofs.Results use IfOk_weaken
+from std.List use List
+from std.Logic use inl, inr
+
+-- The next parameter is resolved in the same environment. A layout query can add types.
+keeps_all : (old new : Known) {env : List (Result Concrete Error)}
+    → Learns old new (λ _. ⊤)
+    → OwnsAll old env
+    → OwnsAll new env
+keeps_all _ _ learns owned = record {
+  each = λ value at. IfOk_weaken value (owned.each value at) learns.owns;
+}
+
+-- Both adapters instantiate the header with Unit for each generic parameter.
+-- In the foreign adapter a slice also uses Unit in place of its concrete type.
+pub runtime-emit_foreign_adapter-loop-g-preserved :
+    goal.runtime-emit_foreign_adapter-loop-g-preserved-goal
+runtime-emit_foreign_adapter-loop-g-preserved known =
+    rw known.push.ensures.value
+      (each_with_last _ _ _ known.loop-g.invariant
+        (knows_scalar _ _ (rw known.scalar.ensures.value omega)))
+
+-- Carry the handle through layout, is_word_type and, for the later views, detect_hfa.
+pub runtime-emit_foreign_adapter-scalar_float_format-requires :
+    goal.runtime-emit_foreign_adapter-scalar_float_format-requires-goal
+runtime-emit_foreign_adapter-scalar_float_format-requires known =
+    known.is_word_type-param_is_word.ensures.learns.owns _
+      (known.layout.ensures.value.owns _ grind_qf)
+
+pub runtime-emit_foreign_adapter-detect_hfa-requires :
+    goal.runtime-emit_foreign_adapter-detect_hfa-requires-goal
+runtime-emit_foreign_adapter-detect_hfa-requires known =
+    known.is_word_type-param_is_word.ensures.learns.owns _
+      (known.layout.ensures.value.owns _ grind_qf)
+
+pub runtime-emit_foreign_adapter-matches!view-requires :
+    goal.runtime-emit_foreign_adapter-matches!view-requires-goal
+runtime-emit_foreign_adapter-matches!view-requires known =
+    known.detect_hfa.ensures.learns.owns _
+      (known.is_word_type-param_is_word.ensures.learns.owns _
+        (known.layout.ensures.value.owns _ grind_qf))
+
+pub runtime-emit_foreign_adapter-matches!view-else-ngrn-lt8-requires :
+    goal.runtime-emit_foreign_adapter-matches!view-else-ngrn-lt8-requires-goal
+runtime-emit_foreign_adapter-matches!view-else-ngrn-lt8-requires known =
+    known.detect_hfa.ensures.learns.owns _
+      (known.is_word_type-param_is_word.ensures.learns.owns _
+        (known.layout.ensures.value.owns _ grind_qf))
+
+pub runtime-emit_foreign_adapter-loop-pty-preserved-2 :
+    goal.runtime-emit_foreign_adapter-loop-pty-preserved-2-goal
+runtime-emit_foreign_adapter-loop-pty-preserved-2 known =
+    record {
+      learns = grind_qf;
+      owns = keeps_all known.loop-pty.types known.if-is_slice-2.types
+               grind_qf known.loop-pty.invariant.owns;
+    }
+
+pub runtime-emit_export_trampoline-loop-g-preserved :
+    goal.runtime-emit_export_trampoline-loop-g-preserved-goal
+runtime-emit_export_trampoline-loop-g-preserved known =
+    rw known.push.ensures.value
+      (each_with_last _ _ _ known.loop-g.invariant
+        (knows_scalar _ _ (rw known.scalar.ensures.value omega)))
+
+pub runtime-emit_export_trampoline-is_word_type-param_is_word-requires :
+    goal.runtime-emit_export_trampoline-is_word_type-param_is_word-requires-goal
+runtime-emit_export_trampoline-is_word_type-param_is_word-requires known =
+    known.layout.ensures.value.owns _ known.to_c-concrete.ensures.owned
+
+pub runtime-emit_export_trampoline-scalar_float_format-requires :
+    goal.runtime-emit_export_trampoline-scalar_float_format-requires-goal
+runtime-emit_export_trampoline-scalar_float_format-requires known =
+    known.is_word_type-param_is_word.ensures.learns.owns _
+      (known.layout.ensures.value.owns _ known.to_c-concrete.ensures.owned)
+
+pub runtime-emit_export_trampoline-detect_hfa-requires :
+    goal.runtime-emit_export_trampoline-detect_hfa-requires-goal
+runtime-emit_export_trampoline-detect_hfa-requires known =
+    known.is_word_type-param_is_word.ensures.learns.owns _
+      (known.layout.ensures.value.owns _ known.to_c-concrete.ensures.owned)
+
+pub runtime-emit_export_trampoline-matches!view-requires :
+    goal.runtime-emit_export_trampoline-matches!view-requires-goal
+runtime-emit_export_trampoline-matches!view-requires known =
+    known.detect_hfa.ensures.learns.owns _
+      (known.is_word_type-param_is_word.ensures.learns.owns _
+        (known.layout.ensures.value.owns _ known.to_c-concrete.ensures.owned))
+
+pub runtime-emit_export_trampoline-matches!view-else-ngrn-lt8-requires :
+    goal.runtime-emit_export_trampoline-matches!view-else-ngrn-lt8-requires-goal
+runtime-emit_export_trampoline-matches!view-else-ngrn-lt8-requires known =
+    known.detect_hfa.ensures.learns.owns _
+      (known.is_word_type-param_is_word.ensures.learns.owns _
+        (known.layout.ensures.value.owns _ known.to_c-concrete.ensures.owned))
+
+pub runtime-emit_export_trampoline-loop-pty-preserved :
+    goal.runtime-emit_export_trampoline-loop-pty-preserved-goal
+runtime-emit_export_trampoline-loop-pty-preserved known =
+    record {
+      learns = grind_qf;
+      owns = keeps_all known.loop-pty.types known.if-is_slice.types
+               grind_qf known.loop-pty.invariant.owns;
+    }
+
+pub runtime-emit_export_trampoline-is_word_type-ret_is_word-requires :
+    goal.runtime-emit_export_trampoline-is_word_type-ret_is_word-requires-goal
+runtime-emit_export_trampoline-is_word_type-ret_is_word-requires known =
+    known.layout-2.ensures.value.owns _ known.to_c-ret_concrete.ensures.owned
+
+pub runtime-emit_export_trampoline-scalar_float_format-ret_float-requires :
+    goal.runtime-emit_export_trampoline-scalar_float_format-ret_float-requires-goal
+runtime-emit_export_trampoline-scalar_float_format-ret_float-requires known =
+    known.is_word_type-ret_is_word.ensures.learns.owns _
+      (known.layout-2.ensures.value.owns _ known.to_c-ret_concrete.ensures.owned)
+
+pub runtime-emit_export_trampoline-detect_hfa-ret_hfa-requires :
+    goal.runtime-emit_export_trampoline-detect_hfa-ret_hfa-requires-goal
+runtime-emit_export_trampoline-detect_hfa-ret_hfa-requires known =
+    known.is_word_type-ret_is_word.ensures.learns.owns _
+      (known.layout-2.ensures.value.owns _ known.to_c-ret_concrete.ensures.owned)
+
+-- Only one branch computes the HFA of the return type.
+pub runtime-emit_export_trampoline-view-requires :
+    goal.runtime-emit_export_trampoline-view-requires-goal
+runtime-emit_export_trampoline-view-requires known =
+    let owned = known.is_word_type-ret_is_word.ensures.learns.owns _
+                  (known.layout-2.ensures.value.owns _ known.to_c-ret_concrete.ensures.owned) in
+    elim known.if-is_none.branch [
+      | inl way ↦ rw way.types-is (way.detect_hfa-ret_hfa.ensures.learns.owns _ owned)
+      | inr way ↦ rw way.types-is owned
+    ]
