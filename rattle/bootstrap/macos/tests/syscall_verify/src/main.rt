@@ -225,6 +225,37 @@ fn check_other_clocks() -> Result<(), u8> {
     Ok(())
 }
 
+/// The nanoseconds of a clock since it began, or none if the call fails.
+#[unconfined]
+fn nanoseconds(id: u32) -> Option<u64> {
+    let mut bytes = [0u8; 16];
+    if linux::clock_gettime(id, &mut bytes) != 0 { return None; }
+    let [_, _, _, _, _, _, _, _, rest @ ..] = bytes;
+    Some(seconds(&bytes).wrapping_mul(1_000_000_000).wrapping_add(u64::from_le_bytes(rest)))
+}
+
+/// Linux's clocks 1, 4 and 6 stand still while the machine sleeps, and 7 goes on. A test can't send the Mac to sleep.
+/// But UPTIME_RAW counts by the tick, where the one that takes its place most easily, MONOTONIC, counts by whole
+/// microseconds. MONOTONIC_RAW counts by the tick too, so this can't tell if all three read that one.
+#[unconfined]
+fn check_clocks_that_stand_still() -> Result<(), u8> {
+    for id in [1, 6] {
+        let mut in_microseconds = 0;
+        for _ in 0..200 {
+            let Some(now) = nanoseconds(id) else { eprintln!("FAIL: clock {id}"); return Err(47); };
+            if now % 1000 == 0 { in_microseconds += 1; }
+        }
+        if in_microseconds == 200 { eprintln!("FAIL: clock {id} goes on while the Mac sleeps"); return Err(48); }
+    }
+    let readings = (nanoseconds(1), nanoseconds(4), nanoseconds(1));
+    if !matches!(readings, (Some(first), Some(raw), Some(last)) if first <= raw && raw <= last) {
+        eprintln!("FAIL: clock 4 isn't between two readings of clock 1: {readings:?}");
+        return Err(49);
+    }
+    println!("PASS: clocks 1 and 6 count by the tick, and clock 4 goes with clock 1");
+    Ok(())
+}
+
 /// 0 only asks whether the process is there. 16 is Linux's SIGSTKFLT and 30 its SIGPWR, and Darwin has neither
 /// (its 16 is SIGURG, which is ignored, and its 30 is SIGUSR1, which ends this program).
 #[unconfined]
@@ -1080,6 +1111,9 @@ fn main() -> ExitCode {
         return ExitCode::from(code);
     }
     if let Err(code) = check_other_clocks() {
+        return ExitCode::from(code);
+    }
+    if let Err(code) = check_clocks_that_stand_still() {
         return ExitCode::from(code);
     }
     if let Err(code) = check_signals() {
