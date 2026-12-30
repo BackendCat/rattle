@@ -18,6 +18,8 @@ use foreign::{Abi, Crossing, Role};
 use layout::{Concrete, Types, View};
 use mir::{Declaration, Format, IntTy, Ty};
 
+ghost { from RattleLemmas.Results use IfOk, IfErr };
+
 pub fn rt_key(id: u64) -> ItemKey {
     ItemKey {
         kind: KIND_RUNTIME,
@@ -1119,10 +1121,13 @@ fn emit_readlink(b: &mut CodeBuf) {
     let path = b"/proc/self/exe\0";
     b.emit(cmp_imm(X3, path.len() as u32));
     b.b_cond(Cond::Ne, ordinary);
-    for (i, &byte) in path.iter().enumerate() {
+    let mut i = 0usize;
+    while i < path.len() {
+        let byte = path[i];
         b.emit(ldr_uoff(Width::B8, X9, X0, i as u32));
         b.emit(cmp_imm(X9, byte as u32));
         b.b_cond(Cond::Ne, ordinary);
+        i += 1;
     }
 
     // proc_pidpath needs at least MAXPATHLEN even for a short path. Save
@@ -3024,11 +3029,27 @@ fn detect_hfa(types: &mut Types<'_>, root: Concrete, total_size: u64) -> Option<
     }
 }
 
-fn rattle_param_fp_off(r_idx: usize) -> i64 {
+/// Outgoing arguments start at SP, before the callee saves the frame pair.
+fn rattle_param_sp_off(r_idx: usize) -> Result<i64, String>
+    requires { 6 ≤ r_idx }
+    ensures stack { IfOk result λ it. it ≡ pos (8 * (r_idx - 6)) }
+    ensures fits { IfOk result λ it. r_idx ≤ 4294967295 }
+    ensures refused { IfErr result λ why. (r_idx ≤ 4294967295) → ⊥ }
+{
+    Ok(crate::emit::stack_argument_offset(crate::emit::argument_index(r_idx)?, false))
+}
+
+/// The first six arguments have spill slots below FP. The rest follow the saved frame pair.
+fn rattle_param_fp_off(r_idx: usize) -> Result<i64, String>
+    ensures register { IfOk result λ it. (r_idx < 6) → it ≡ pos 0 -ℤ pos (16 + 8 * r_idx) }
+    ensures stack { IfOk result λ it. (6 ≤ r_idx) → it ≡ pos (16 + 8 * (r_idx - 6)) }
+    ensures fits { IfOk result λ it. r_idx ≤ 4294967295 }
+    ensures refused { IfErr result λ why. (r_idx ≤ 4294967295) → ⊥ }
+{
     if r_idx < 6 {
-        (-16i64).wrapping_sub((r_idx as i64).wrapping_mul(8))
+        Ok((-16i64).wrapping_sub((r_idx as i64).wrapping_mul(8)))
     } else {
-        16i64.wrapping_add(((r_idx.wrapping_sub(6)) as i64).wrapping_mul(8))
+        Ok(crate::emit::stack_argument_offset(crate::emit::argument_index(r_idx)?, true))
     }
 }
 
@@ -3113,27 +3134,28 @@ pub(crate) fn emit_memcpy_const(b: &mut CodeBuf, dst_base: u32, dst_off: u64, sr
     }
 }
 
-fn emit_load_word_src(b: &mut CodeBuf, src: WordSrc, dst: u32) {
+fn emit_load_word_src(b: &mut CodeBuf, src: WordSrc, dst: u32) -> Result<(), String> {
     match src {
         WordSrc::RattleWord { r_idx, width } => {
-            b.load_at(Width::B64, dst, FP, rattle_param_fp_off(r_idx));
+            b.load_at(Width::B64, dst, FP, rattle_param_fp_off(r_idx)?);
             if !matches!(width, Width::B64) {
                 b.emit(uxt(width, dst, dst));
             }
         }
         WordSrc::RattleSignedWord { r_idx, width } => {
-            b.load_at(Width::B64, dst, FP, rattle_param_fp_off(r_idx));
+            b.load_at(Width::B64, dst, FP, rattle_param_fp_off(r_idx)?);
             b.emit(sxt(width, dst, dst));
         }
         WordSrc::RattleWordHi32 { r_idx } => {
-            b.load_at(Width::B64, dst, FP, rattle_param_fp_off(r_idx));
+            b.load_at(Width::B64, dst, FP, rattle_param_fp_off(r_idx)?);
             b.emit(lsr_imm(dst, dst, 32));
         }
         WordSrc::RattleDeref { r_idx, offset, size } => {
-            b.load_at(Width::B64, X9, FP, rattle_param_fp_off(r_idx));
+            b.load_at(Width::B64, X9, FP, rattle_param_fp_off(r_idx)?);
             emit_load_nbytes(b, dst, X9, offset, size);
         }
     }
+    Ok(())
 }
 
 /// All that the adapter of a C function takes of the stack: FP and LR, 64 bytes of its own, the arguments that C reads
@@ -3461,24 +3483,26 @@ pub fn emit_foreign_adapter(
         if let Some(act) = actions.get(ai).copied() {
             match act {
                 CArgAction::StackWord { off, size, src } => {
-                    emit_load_word_src(&mut b, src, X10);
+                    emit_load_word_src(&mut b, src, X10)?;
                     emit_store_nbytes(&mut b, X10, SP, off, size);
                 }
                 CArgAction::StackCopy { off, r_idx, size } => {
-                    b.load_at(Width::B64, X9, FP, rattle_param_fp_off(r_idx));
+                    b.load_at(Width::B64, X9, FP, rattle_param_fp_off(r_idx)?);
                     emit_memcpy_const(&mut b, SP, off, X9, size);
                 }
                 CArgAction::CopyPtrToReg { copy_off, r_idx, size, .. } => {
                     let sp_copy = c_stack_frame.wrapping_add(copy_off);
-                    b.load_at(Width::B64, X9, FP, rattle_param_fp_off(r_idx));
+                    b.load_at(Width::B64, X9, FP, rattle_param_fp_off(r_idx)?);
                     emit_memcpy_const(&mut b, SP, sp_copy, X9, size);
                 }
                 CArgAction::CopyPtrToStack { off, copy_off, r_idx, size } => {
                     let sp_copy = c_stack_frame.wrapping_add(copy_off);
-                    b.load_at(Width::B64, X9, FP, rattle_param_fp_off(r_idx));
+                    b.load_at(Width::B64, X9, FP, rattle_param_fp_off(r_idx)?);
                     emit_memcpy_const(&mut b, SP, sp_copy, X9, size);
                     b.add_const(X10, SP, sp_copy);
-                    b.store_at(Width::B64, X10, SP, off as i64);
+                    let slot = crate::emit::byte_offset(0, off)
+                        .map_err(|_| String::from("arm64: foreign argument slot out of range"))?;
+                    b.store_at(Width::B64, X10, SP, slot);
                 }
                 CArgAction::GprReg { .. } | CArgAction::FpReg { .. } => {}
             }
@@ -3492,11 +3516,11 @@ pub fn emit_foreign_adapter(
         if let Some(act) = actions.get(ai).copied() {
             match act {
                 CArgAction::FpReg { dst_v, is_double, src } => {
-                    emit_load_word_src(&mut b, src, X10);
+                    emit_load_word_src(&mut b, src, X10)?;
                     b.emit(fmov_from_gpr(is_double, dst_v, X10));
                 }
                 CArgAction::GprReg { dst_x, src } => {
-                    emit_load_word_src(&mut b, src, arg_reg(dst_x as usize));
+                    emit_load_word_src(&mut b, src, arg_reg(dst_x as usize))?;
                 }
                 CArgAction::CopyPtrToReg { dst_x, copy_off, .. } => {
                     let sp_copy = c_stack_frame.wrapping_add(copy_off);
@@ -3517,7 +3541,7 @@ pub fn emit_foreign_adapter(
 
     // 3. Call foreign GOT slot, or the pointer
     if calls_pointer {
-        b.load_at(Width::B64, X9, FP, rattle_param_fp_off(0));
+        b.load_at(Width::B64, X9, FP, rattle_param_fp_off(0)?);
         emit_offer_limit(&mut b);
         b.emit(blr(X9));
         // C can call later with this same SP, on a thread that it started, and has no limit then.
@@ -4406,7 +4430,7 @@ pub fn emit_export_trampoline(
             let r_i = entry_action_r_idx(act);
             if r_i >= 6 {
                 emit_entry_arg_val(&mut b, act, X10);
-                let sp_off = (r_i.wrapping_sub(6) as i64).wrapping_mul(8);
+                let sp_off = rattle_param_sp_off(r_i)?;
                 b.store_at(Width::B64, X10, SP, sp_off);
             }
         }
@@ -4501,4 +4525,14 @@ pub fn emit_export_trampoline(
     b.emit(RET);
     b.resolve_labels();
     Ok(b)
+}
+
+#[test]
+fn adapter_parameter_slots_cross_the_register_boundary() {
+    for (index, slot) in [(0usize, -16i64), (5, -56), (6, 16), (7, 24), (u32::MAX as usize, 34359738328)] {
+        assert_eq!(rattle_param_fp_off(index).unwrap(), slot);
+    }
+    if usize::MAX > u32::MAX as usize {
+        assert!(rattle_param_fp_off((u32::MAX as usize).wrapping_add(1)).is_err());
+    }
 }

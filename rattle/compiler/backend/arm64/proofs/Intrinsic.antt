@@ -91,3 +91,18 @@ pub emit-impl-FnCtx-a-b-load_lane-returns-clause-still_ready :
     goal.emit-impl-FnCtx-a-b-load_lane-returns-clause-still_ready-goal
 emit-impl-FnCtx-a-b-load_lane-returns-clause-still_ready known =
     kept_ready known.args.self.old known.args.self.new grind_qf known.requires.ready
+
+pub emit-impl-FnCtx-a-b-write_operand_to-returns-in_err-byte_offset-clause-still_ready :
+    goal.emit-impl-FnCtx-a-b-write_operand_to-returns-in_err-byte_offset-clause-still_ready-goal
+emit-impl-FnCtx-a-b-write_operand_to-returns-in_err-byte_offset-clause-still_ready known =
+    kept_ready known.args.self.old known.args.self.new grind_qf known.requires.ready
+
+pub emit-impl-FnCtx-a-b-write_operand_to-returns-in_err-byte_offset-2-clause-still_ready :
+    goal.emit-impl-FnCtx-a-b-write_operand_to-returns-in_err-byte_offset-2-clause-still_ready-goal
+emit-impl-FnCtx-a-b-write_operand_to-returns-in_err-byte_offset-2-clause-still_ready known =
+    kept_ready known.args.self.old known.args.self.new grind_qf known.requires.ready
+
+pub emit-impl-FnCtx-a-b-emit_mask_lane_cond-returns-in_err-shift-clause-still_ready :
+    goal.emit-impl-FnCtx-a-b-emit_mask_lane_cond-returns-in_err-shift-clause-still_ready-goal
+emit-impl-FnCtx-a-b-emit_mask_lane_cond-returns-in_err-shift-clause-still_ready known =
+    kept_ready known.args.self.old known.args.self.new grind_qf known.requires.ready
