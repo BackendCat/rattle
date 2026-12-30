@@ -95,9 +95,8 @@ pub fn emit_stack_overflow(is_linux: bool) -> CodeBuf {
     for (label, text) in texts.into_iter().zip(OVERFLOWED) {
         b.bind(label);
         for bytes in text.as_bytes().chunks(4) {
-            let mut word = [0; 4];
-            word[..bytes.len()].copy_from_slice(bytes);
-            b.emit(u32::from_le_bytes(word));
+            let at = |i: usize| bytes.get(i).copied().unwrap_or(0);
+            b.emit(u32::from_le_bytes([at(0), at(1), at(2), at(3)]));
         }
     }
     b.resolve_labels();
