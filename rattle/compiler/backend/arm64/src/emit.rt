@@ -100,6 +100,17 @@ pub(crate) fn funnel_bits(bytes: u64) -> Result<u32, Stop>
     }
 }
 
+/// Both SIMD mask operations extract the top bit of a single register lane.
+fn mask_sign_shift(bytes: u64) -> Result<u32, Stop>
+    ensures position { IfOk result λ it. it + 1 ≡ bytes * 8 }
+    ensures fits { IfOk result λ it. it < 64 }
+{
+    match funnel_bits(bytes) {
+        Ok(bits) => Ok(bits - 1),
+        Err(_) => Err(unsupported("arm64: unsupported mask lane width")),
+    }
+}
+
 /// Puts in X0 the index of the variant whose tag is at `[base + at]`, or that of the `untagged` one if no variant has
 /// that tag. `tags` holds the tag of each variant, and nothing if there is no tag to read. It uses X9, X11 and X15.
 /// An enum can have more than 2^16 variants, so an index doesn't always fit in one `movz`.
@@ -167,7 +178,11 @@ fn open_environment(
         i = i.wrapping_add(1);
     }
     values.push(witness);
-    let generics = Generics { parameter_count: values.len() as u32, terms: terms.clone() };
+    let count = values.len();
+    if count > u32::MAX as usize {
+        return Err(layout::Error::TooLarge);
+    }
+    let generics = Generics { parameter_count: count as u32, terms: terms.clone() };
     types.instantiate(&generics, &values)
 }
 
@@ -372,6 +387,27 @@ pub(crate) fn begins_in_the_end(begins: &[usize]) -> Vec<usize> {
     begins
 }
 
+/// Home indices and internal argument slots use the same 32-bit numbering.
+pub(crate) fn argument_index(value: usize) -> Result<u32, String>
+    ensures exact { IfOk result λ it. it ≡ value }
+    ensures refused { IfErr result λ why. (value ≤ 4294967295) → ⊥ }
+{
+    if value > u32::MAX as usize {
+        return Err(String::from("arm64: argument index exceeds 32 bits"));
+    }
+    Ok(value as u32)
+}
+
+/// Internal calls pass the first six arguments in registers. The callee's FP
+/// is two saved words below the caller's SP.
+pub(crate) fn stack_argument_offset(index: u32, incoming: bool) -> i64
+    ensures outgoing { (incoming ≡ false) → result ≡ pos (8 * (index - 6)) }
+    ensures incoming_slot { (incoming ≡ true) → result ≡ pos (16 + 8 * (index - 6)) }
+{
+    let offset = (index.saturating_sub(6) as i64) * 8;
+    if incoming { offset + 16 } else { offset }
+}
+
 /// The low 64 bits. An `as` alone must fit.
 fn low_half(bits: u128) -> u64 {
     (bits & 0xFFFF_FFFF_FFFF_FFFF) as u64
@@ -389,8 +425,25 @@ pub(crate) fn wide_field_offset(depth: u64, field: u64) -> Result<i64, Stop>
     Ok(0i64.wrapping_sub((depth - field) as i64))
 }
 
-fn neg_off(d: u64) -> i64 {
-    0i64.wrapping_sub(d as i64)
+pub(crate) fn neg_off(d: u64) -> i64
+    ensures depth { (d ≤ 2 ^ 63) → result ≡ pos 0 -ℤ pos d }
+    ensures wrap { (2 ^ 63 < d) → result ≡ pos (2 ^ 64 - d) }
+{
+    0i64.wrapping_sub(d.cast_signed())
+}
+
+/// Add a byte offset within a value to its signed base displacement.
+pub(crate) fn byte_offset(base: i64, offset: u64) -> Result<i64, Stop>
+    ensures exact { IfOk result λ it. it ≡ base +ℤ pos offset }
+    ensures fits { IfOk result λ it. offset < 2 ^ 63 }
+    ensures refused { IfErr result λ why. (offset < 2 ^ 63) → (base +ℤ pos offset <ℤ pos (2 ^ 63)) → ⊥ }
+{
+    if offset < 1u64 << 63 {
+        if let Some(total) = base.checked_add(offset as i64) {
+            return Ok(total);
+        }
+    }
+    Err(unsupported("arm64: byte displacement out of range"))
 }
 
 /// Stops at `u64::MAX`, as all that adds up a frame does: a frame of a few types can pass 2^64 bytes, and
@@ -966,7 +1019,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                             Width::B8
                         };
                         self.b
-                            .store_at(w, XZR, dst_reg, dst_off.wrapping_add(done as i64));
+                            .store_at(w, XZR, dst_reg, byte_offset(dst_off, done)?);
                         done = done.wrapping_add(w.bytes());
                     }
                 }
@@ -975,7 +1028,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 self.b.load_imm(X9, low_half(bits));
                 self.b.store_at(Width::B64, X9, dst_reg, dst_off);
                 self.b.load_imm(X9, (bits >> 64) as u64);
-                self.b.store_at(Width::B64, X9, dst_reg, dst_off.wrapping_add(8));
+                self.b.store_at(Width::B64, X9, dst_reg, byte_offset(dst_off, 8)?);
             }
         }
         Ok(())
@@ -1075,7 +1128,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         };
 
         let tags = if vcount <= 1 || tag_sz == 0 { Vec::new() } else { tags };
-        read_variant(&mut self.b, base, base_off.wrapping_add(tag_off as i64), tag_sz, untagged, &tags);
+        read_variant(&mut self.b, base, byte_offset(base_off, tag_off)?, tag_sz, untagged, &tags);
         Ok(())
     }
 
@@ -1507,7 +1560,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                         self.write_operand_to(
                             fop,
                             FP,
-                            neg_off(h.depth).wrapping_add((foff as i64)),
+                            byte_offset(neg_off(h.depth), foff)?,
                         )?;
                     }
                     fi = fi.wrapping_add(1);
@@ -1519,7 +1572,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                             Width::from_bytes(tag_sz),
                             X9,
                             FP,
-                            neg_off(h.depth).wrapping_add((tag_off as i64)),
+                            byte_offset(neg_off(h.depth), tag_off)?,
                         );
                     }
                 }
@@ -1542,7 +1595,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                             FP,
                             neg_off(h.depth),
                             FP,
-                            neg_off(sh.depth).wrapping_add((foff as i64)),
+                            byte_offset(neg_off(sh.depth), foff)?,
                             h.size,
                         );
                     }
@@ -2360,7 +2413,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                     let sign_shift = if is_bool {
                         0
                     } else {
-                        (lsz.wrapping_mul(8).wrapping_sub(1)) as u32
+                        mask_sign_shift(lsz)?
                     };
                     self.b.emit(movz(X0, 0, 0));
                     let mut i: u32 = 0;
@@ -2838,8 +2891,9 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                     View::Simd(lt, _) => self.types.layout(lt).map(|l| l.size()).unwrap_or(1),
                     _ => 1,
                 };
+                let shift = mask_sign_shift(lsz)?;
                 self.load_lane(op, lane, X0)?;
-                self.b.emit(lsr_imm(X0, X0, (lsz.wrapping_mul(8).wrapping_sub(1)) as u32));
+                self.b.emit(lsr_imm(X0, X0, shift));
             }
             Mask::SetBits(op) => {
                 let shift = packed_shift(lane)?;
@@ -3309,8 +3363,8 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                         } else if let Operand::Copy(l) = op {
                             self.b.sub_const(X9, FP, self.home(l).depth);
                         }
-                        self.b
-                            .store_at(Width::B64, X9, SP, ((ai.wrapping_sub(6)) as i64).wrapping_mul(8));
+                        let index = argument_index(ai).map_err(|msg| Stop::Fails(msg))?;
+                        self.b.store_at(Width::B64, X9, SP, stack_argument_offset(index, false));
                         ai = ai.wrapping_add(1);
                     }
 
@@ -3680,12 +3734,13 @@ fn function_code(
     // copy_fixed uses only scratch registers, leaving later X0..X5 inputs intact.
     let mut pi: usize = 0;
     while pi < param_count {
-        let h = ctx.home(pi as Local);
+        let index = argument_index(pi).map_err(|msg| Stop::Fails(msg))?;
+        let h = ctx.home(index);
         if h.size > 0 {
             let source = if pi < 6 {
                 arg_reg(pi)
             } else {
-                let off = 16i64.wrapping_add(((pi.wrapping_sub(6)) as i64).wrapping_mul(8));
+                let off = stack_argument_offset(index, true);
                 ctx.b.load_at(Width::B64, X11, FP, off);
                 X11
             };
