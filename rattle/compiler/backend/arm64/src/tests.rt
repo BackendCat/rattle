@@ -12,7 +12,7 @@ use crate::arm64::{
     BASE_REG, Cond, FP, LIMIT_REG, LR, NOP, RET, SP, X0, X1, X2, X3, X4, X6, X8, X9, X10, X11, X12, X13, X15, X16, X17,
     X19, X20, XZR, add_imm, add_reg, adr, b_cond, b_rel, bl_rel, blr, br, brk, cbnz, cbz, cmn_imm, cmp_imm, cmp_reg,
     csel, cset, ldp_off, ldr_uoff, ldur, lsr_imm, mov_reg, mov_sp, movk, movn, movz, mul, orr_reg, stp_off, stp_pre,
-    str_uoff, stur, sub_imm, sub_reg, sub_sp_reg, sxt, uxt,
+    str_uoff, stur, sub_imm, sub_reg, sub_sp_reg, svc, sxt, uxt,
 };
 use crate::buf::{
     CodeBuf, FixupKind, IMPORT_POINTER, ItemKey, KIND_FOREIGN_ADAPTER, KIND_FUNCTION, KIND_RUNTIME, KIND_STATIC,
@@ -24,7 +24,7 @@ use crate::darwin::{
     IMP_PTHREAD_KEY_CREATE, IMP_PTHREAD_MAIN_NP, IMP_PTHREAD_SETSPECIFIC, IMP_SETTIMEOFDAY, IMP_TIME, IMP_TIMES,
     IMP_UTIME, IMP_WRITE, LIBSYSTEM_IMPORTS, MOST_BUFFERS, MOST_BYTES, NO_SUCH_NUMBER,
 };
-use crate::linux_runtime::{SYS_GETPID, SYS_GETTID, SYS_WRITE, emit_spawn_dynamic};
+use crate::linux_runtime::{self, SYS_GETPID, SYS_GETTID, SYS_WRITE, emit_spawn_dynamic};
 use crate::numbers::*;
 use crate::runtime::{
     emit_load_nbytes, emit_memcpy_const, emit_store_nbytes,
@@ -548,6 +548,21 @@ fn each_call_that_waits_for_a_signal_has_a_routine() {
     assert!(LIBSYSTEM_IMPORTS[IMP_KQUEUE as usize] == "_kqueue");
     assert!(LIBSYSTEM_IMPORTS[IMP_KEVENT as usize] == "_kevent");
     assert_eq!(emit_syscall("rt_sigprocmask_block").words, emit_syscall("rt_sigprocmask").words);
+}
+
+#[test]
+fn truncate_by_path_is_a_call_of_arm64_linux() {
+    assert_eq!(linux_runtime::emit_syscall("truncate").words[..], [movz(X8, 45, 0), svc(0), RET]);
+}
+
+#[test]
+fn a_signal_action_is_passed_to_arm64_linux_as_it_is() {
+    assert_eq!(linux_runtime::emit_syscall("rt_sigaction").words[..], [movz(X8, 134, 0), svc(0), RET]);
+}
+
+#[test]
+fn a_signal_mask_is_passed_to_arm64_linux_as_it_is() {
+    assert_eq!(linux_runtime::emit_syscall("rt_sigprocmask").words[..], [movz(X8, 135, 0), svc(0), RET]);
 }
 
 #[test]

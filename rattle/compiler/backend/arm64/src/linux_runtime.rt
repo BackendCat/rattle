@@ -81,6 +81,7 @@ const SYS_SYMLINKAT: u32 = 36;
 const SYS_LINKAT: u32 = 37;
 const SYS_STATFS: u32 = 43;
 const SYS_FSTATFS: u32 = 44;
+const SYS_TRUNCATE: u32 = 45;
 const SYS_FTRUNCATE: u32 = 46;
 const SYS_FALLOCATE: u32 = 47;
 const SYS_FACCESSAT: u32 = 48;
@@ -690,6 +691,7 @@ fn lookup_direct_syscall(name: &str) -> Option<u32> {
         "fdatasync" => Some(SYS_FDATASYNC),
         "sync" => Some(SYS_SYNC),
         "syncfs" => Some(SYS_SYNCFS),
+        "truncate" => Some(SYS_TRUNCATE),
         "ftruncate" => Some(SYS_FTRUNCATE),
         "fallocate" => Some(SYS_FALLOCATE),
         "fchmod" => Some(SYS_FCHMOD),
@@ -711,7 +713,8 @@ fn lookup_direct_syscall(name: &str) -> Option<u32> {
         "timerfd_settime" => Some(SYS_TIMERFD_SETTIME),
         "timerfd_gettime" => Some(SYS_TIMERFD_GETTIME),
         "signalfd4" => Some(SYS_SIGNALFD4),
-        "rt_sigprocmask_block" => Some(SYS_RT_SIGPROCMASK),
+        "rt_sigaction" => Some(SYS_RT_SIGACTION),
+        "rt_sigprocmask" | "rt_sigprocmask_block" => Some(SYS_RT_SIGPROCMASK),
         "pidfd_open" => Some(SYS_PIDFD_OPEN),
         "memfd_create" => Some(SYS_MEMFD_CREATE),
         "statfs" => Some(SYS_STATFS),
