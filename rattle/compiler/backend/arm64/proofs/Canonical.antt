@@ -1,0 +1,91 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Canonical {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.arm64_macos.crate.needs {𝓁} as goal
+from Rattle.arm64_macos.crate.proofs.Runtime {𝓁} use each_prefix
+from Rattle.layout.specs.Lemmas.Lists use each_with_last
+from RattleLanguage.Proofs.Usable.Lists use each_rest
+from std.Logic use inl, inr
+from std.Path use refl
+
+pub incremental-impl-CanonTypes-from_concrete-loop-pending-preserved :
+    goal.incremental-impl-CanonTypes-from_concrete-loop-pending-preserved-goal
+incremental-impl-CanonTypes-from_concrete-loop-pending-preserved known =
+    rw known.pop.ensures.rest (each_prefix _ _ _ known.loop-pending.invariant)
+
+pub incremental-impl-CanonTypes-from_concrete-view-view-requires :
+    goal.incremental-impl-CanonTypes-from_concrete-view-view-requires-goal
+incremental-impl-CanonTypes-from_concrete-view-view-requires known =
+    let last = rw known.in-Some.is at known.last.ensures.value in
+    let at = rw known.deref.ensures.value at last.1 in
+    known.loop-pending.invariant _ (_, at)
+
+pub incremental-impl-CanonTypes-from_concrete-loop-i-preserved :
+    goal.incremental-impl-CanonTypes-from_concrete-loop-i-preserved-goal
+incremental-impl-CanonTypes-from_concrete-loop-i-preserved known =
+    let was = known.loop-i.invariant in
+    record {
+      parts = was.parts;
+      pending = elim known.after-match-get-then-len-len.branch [
+        | inl way ↦
+            let hit = rw way.in-Some-get-2.is at known.get-then-len-len.ensures.value in
+            let at = rw known.deref-then-len-len.ensures.value at hit.1 in
+            rw (way.pending-is, way.push-in-Some-2.ensures.value)
+              (each_with_last _ _ _ was.pending (was.parts _ (_, at)))
+        | inr way ↦ rw way.pending-is was.pending
+      ];
+    }
+
+pub incremental-impl-CanonTypes-from_concrete-loop-pending-preserved-3 :
+    goal.incremental-impl-CanonTypes-from_concrete-loop-pending-preserved-3-goal
+incremental-impl-CanonTypes-from_concrete-loop-pending-preserved-3 known =
+    rw known.pop-in-Some.ensures.rest (each_prefix _ _ _ known.loop-pending.invariant)
+
+pub incremental-translate_item_key-from_concrete-ctid-requires :
+    goal.incremental-translate_item_key-from_concrete-ctid-requires-goal
+incremental-translate_item_key-from_concrete-ctid-requires known =
+    let hit = rw known.in-Some-get-2.is at known.get-concrete.ensures.value in
+    let at = rw known.deref-then-kind-eq3.ensures.value at hit.1 in
+    known.requires.keys.tables _ (_, at)
+
+pub incremental-translate_item_key-loop-a-init :
+    goal.incremental-translate_item_key-loop-a-init-goal
+incremental-translate_item_key-loop-a-init known =
+    let hit = rw known.in-Some.is at known.get-callee.ensures.value in
+    let at = rw known.deref.ensures.value at hit.1 in
+    rw known.into_iter.ensures.value (known.requires.keys.callees _ (_, at))
+
+pub incremental-translate_item_key-from_concrete-requires :
+    goal.incremental-translate_item_key-from_concrete-requires-goal
+incremental-translate_item_key-from_concrete-requires known =
+    let step = rw known.in-Some-next.is at known.next.ensures.value.lower in
+    let args = rw step at known.loop-a.invariant in
+    args _ (0, refl)
+
+pub incremental-translate_item_key-loop-a-preserved :
+    goal.incremental-translate_item_key-loop-a-preserved-goal
+incremental-translate_item_key-loop-a-preserved known =
+    let step = rw known.in-Some-next.is at known.next.ensures.value.lower in
+    each_rest _ _ _ (rw step at known.loop-a.invariant)
+
+pub incremental-translate_item_key-loop-a-then-kind-eq2-init :
+    goal.incremental-translate_item_key-loop-a-then-kind-eq2-init-goal
+incremental-translate_item_key-loop-a-then-kind-eq2-init known =
+    let hit = rw known.in-Some-get.is at known.get-callee-then-kind-eq2.ensures.value in
+    let at = rw known.deref-then-kind-eq2.ensures.value at hit.1 in
+    rw known.into_iter-then-kind-eq2.ensures.value (known.requires.keys.callees _ (_, at))
+
+pub incremental-translate_item_key-from_concrete-then-kind-eq2-requires :
+    goal.incremental-translate_item_key-from_concrete-then-kind-eq2-requires-goal
+incremental-translate_item_key-from_concrete-then-kind-eq2-requires known =
+    let step = rw known.in-Some-next-2.is at known.next-then-kind-eq2.ensures.value.lower in
+    let args = rw step at known.loop-a-then-kind-eq2.invariant in
+    args _ (0, refl)
+
+pub incremental-translate_item_key-loop-a-then-kind-eq2-preserved :
+    goal.incremental-translate_item_key-loop-a-then-kind-eq2-preserved-goal
+incremental-translate_item_key-loop-a-then-kind-eq2-preserved known =
+    let step = rw known.in-Some-next-2.is at known.next-then-kind-eq2.ensures.value.lower in
+    each_rest _ _ _ (rw step at known.loop-a-then-kind-eq2.invariant)

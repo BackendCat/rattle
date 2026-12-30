@@ -1,0 +1,120 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget, ⊤
+mod Lanes {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.arm64_macos.crate.needs {𝓁} as goal
+from Rattle.arm64_macos.crate.proofs.Intrinsic {𝓁} use kept_ready
+from Rattle.arm64_macos.specs use Ready, Walking
+from Rattle.arm64_macos.types use emit-FnCtx as Context
+from Rattle.layout.specs.Interpreting use Known, Learns
+
+-- The layout can extend the table before the first lane.
+pub start : (before : Context) (types : Known) → Ready before
+    → Learns before.types.old types (λ _. ⊤)
+    → Walking before (record before { types = record before.types { old = types } })
+start before types ready learns =
+    let after = record before { types = record before.types { old = types } } in
+    record {
+      keeps = grind_qf;
+      ready = kept_ready before after grind_qf ready;
+    }
+
+pub emit-impl-FnCtx-a-b-emit_vector-write_operand_to-in-Simd-requires-clause-ready :
+    goal.emit-impl-FnCtx-a-b-emit_vector-write_operand_to-in-Simd-requires-clause-ready-goal
+emit-impl-FnCtx-a-b-emit_vector-write_operand_to-in-Simd-requires-clause-ready known =
+    kept_ready known.args.self.old known.borrow-load_word-in-Simd.new grind_qf known.requires.ready
+
+pub emit-impl-FnCtx-a-b-emit_vector-loop-i-init :
+    goal.emit-impl-FnCtx-a-b-emit_vector-loop-i-init-goal
+emit-impl-FnCtx-a-b-emit_vector-loop-i-init known =
+    start known.args.self.old known.borrow-layout-in-Simd.new known.requires.ready grind_qf
+
+pub emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-init :
+    goal.emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-init-goal
+emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-init known =
+    start known.args.self.old known.borrow-layout-in-Simd-2.new known.requires.ready grind_qf
+
+pub emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-2-init :
+    goal.emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-2-init-goal
+emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-2-init known =
+    start known.args.self.old known.borrow-layout-in-Simd-3.new known.requires.ready grind_qf
+
+pub emit-impl-FnCtx-a-b-emit_vector-loop-raw_idx-init :
+    goal.emit-impl-FnCtx-a-b-emit_vector-loop-raw_idx-init-goal
+emit-impl-FnCtx-a-b-emit_vector-loop-raw_idx-init known =
+    start known.args.self.old known.borrow-layout-in-Simd-5.new known.requires.ready grind_qf
+
+pub emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Copy-init :
+    goal.emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Copy-init-goal
+emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Copy-init known =
+    start known.args.self.old known.borrow-layout-in-Copy.new known.requires.ready grind_qf
+
+pub emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Copy-2-init :
+    goal.emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Copy-2-init-goal
+emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Copy-2-init known =
+    start known.args.self.old known.borrow-layout-in-Copy-2.new known.requires.ready grind_qf
+
+pub emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-5-init :
+    goal.emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-5-init-goal
+emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-5-init known =
+    start known.args.self.old known.borrow-layout-in-Simd-6.new known.requires.ready grind_qf
+
+pub emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-6-init :
+    goal.emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-6-init-goal
+emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-6-init known =
+    start known.args.self.old known.borrow-layout-in-Simd-7.new known.requires.ready grind_qf
+
+pub emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-7-init :
+    goal.emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-7-init-goal
+emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-7-init known =
+    start known.args.self.old known.borrow-layout-in-Simd-8.new known.requires.ready grind_qf
+
+pub emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-8-init :
+    goal.emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-8-init-goal
+emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-8-init known =
+    start known.args.self.old known.borrow-layout-in-Simd-9.new known.requires.ready grind_qf
+
+pub emit-impl-FnCtx-a-b-emit_vector-scalar_ty_of-st-requires :
+    goal.emit-impl-FnCtx-a-b-emit_vector-scalar_ty_of-st-requires-goal
+emit-impl-FnCtx-a-b-emit_vector-scalar_ty_of-st-requires known =
+    let step = known.loop-i-in-Simd-2 in
+    let owned = known.resolve_ty.ensures.owned step.self.types.old step.invariant.ready.env in
+    rw known.in_ok-resolve_ty.is at owned
+
+pub emit-impl-FnCtx-a-b-emit_vector-scalar_ty_of-st-in-Binary-requires :
+    goal.emit-impl-FnCtx-a-b-emit_vector-scalar_ty_of-st-in-Binary-requires-goal
+emit-impl-FnCtx-a-b-emit_vector-scalar_ty_of-st-in-Binary-requires known =
+    let step = known.loop-i-in-Simd-2 in
+    let owned = known.resolve_ty-in-Binary.ensures.owned step.self.types.old step.invariant.ready.env in
+    rw known.in_ok-resolve_ty-2.is at owned
+
+pub emit-impl-FnCtx-a-b-emit_vector-matches!scalar_ty_of-requires :
+    goal.emit-impl-FnCtx-a-b-emit_vector-matches!scalar_ty_of-requires-goal
+emit-impl-FnCtx-a-b-emit_vector-matches!scalar_ty_of-requires known =
+    let step = known.loop-i-in-Simd-2 in
+    let owned = known.resolve_ty-concrete.ensures.owned step.self.types.old step.invariant.ready.env in
+    rw known.in_ok-concrete.is at owned
+
+pub emit-impl-FnCtx-a-b-emit_vector-scalar_ty_of-fs-requires :
+    goal.emit-impl-FnCtx-a-b-emit_vector-scalar_ty_of-fs-requires-goal
+emit-impl-FnCtx-a-b-emit_vector-scalar_ty_of-fs-requires known =
+    let step = known.loop-i-in-Simd-2 in
+    let owned = known.resolve_ty-in-Cast.ensures.owned step.self.types.old step.invariant.ready.env in
+    rw known.in_ok-resolve_ty-3.is at owned
+
+pub emit-impl-FnCtx-a-b-emit_vector-scalar_ty_of-ts-requires :
+    goal.emit-impl-FnCtx-a-b-emit_vector-scalar_ty_of-ts-requires-goal
+emit-impl-FnCtx-a-b-emit_vector-scalar_ty_of-ts-requires known =
+    let step = known.loop-i-in-Simd-2 in
+    let owned = known.resolve_ty-in-Cast-2.ensures.owned step.self.types.old step.invariant.ready.env in
+    rw known.in_ok-resolve_ty-4.is at owned
+
+pub emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-2-preserved :
+    goal.emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-2-preserved-goal
+emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-2-preserved known =
+    let after = known.after-match-inner.self in
+    record {
+      keeps = grind_qf;
+      ready = kept_ready known.args.self.old after grind_qf known.requires.ready;
+    }

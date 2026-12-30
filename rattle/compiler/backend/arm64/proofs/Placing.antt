@@ -1,0 +1,94 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget, ⊤
+mod Placing {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.arm64_macos.crate.needs {𝓁} as goal
+from RattleLanguage.Proofs.Usable.Lists use each_cons, each_rest
+from Rattle.arm64_macos.crate.proofs.Adapters {𝓁} use keeps_all
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.layout.specs.Interpreting use Owns, Learns
+from RattleUsable.Conditions use Each
+from std.Logic use inl, inr
+from std.Path use refl
+
+pub emit-place_homes-loop-home-preserved : goal.emit-place_homes-loop-home-preserved-goal
+emit-place_homes-loop-home-preserved known types all =
+    let step = rw known.in-Some.is at known.next.ensures.value.lower in
+    let was = known.loop-home.invariant types all in
+    let left = rw step.0 at was.rest in
+    record {
+      rest = each_rest _ _ _ left;
+      placed = λ back. was.placed (rw step.1 (each_cons _ _ _
+        (rw known.end-home (left _ (0, refl))) back));
+    }
+
+pub emit-share_homes-loop-home-preserved : goal.emit-share_homes-loop-home-preserved-goal
+emit-share_homes-loop-home-preserved known =
+    let step = rw known.in-Some-next-2.is at known.next-3.ensures.value in
+    let first = step.0.lower in
+    record {
+      same = grind_qf;
+      homes = λ types all.
+        let was = known.loop-home.invariant.homes types all in
+        let left = rw first.0 at was.rest in
+        record {
+          rest = each_rest _ _ _ left;
+          placed = λ back. was.placed (rw first.1 (each_cons _ _ _
+              (rw known.end-home (left _ (0, refl))) back));
+        };
+    }
+
+pub emit-function_code-loop-pi-init : goal.emit-function_code-loop-pi-init-goal
+emit-function_code-loop-pi-init known =
+    let types = known.loop-vty.types in
+    let before : Each (λ h. Owns types h.ty) known.deref_mut.result.old =
+          rw known.deref_mut.ensures.before known.loop-vty.invariant.homes in
+    let placed = known.place_homes-cursor.ensures.owned types before in
+    let own = rw known.deref_mut.ensures.after at placed in
+    let all : Each (λ h. Owns types h.ty) known.if-is_sharing.homes =
+          elim known.if-is_sharing.branch [
+            | inl way ↦
+                let equal = equal_clones _ _ way.clone-shared.ensures.value in
+                let too : Each (λ h. Owns types h.ty) way.deref_mut-then-is_sharing.result.old =
+                      rw (way.deref_mut-then-is_sharing.ensures.before, equal) own in
+                let shared = way.share_homes-end.ensures.owned types too in
+                let both = rw way.deref_mut-then-is_sharing.ensures.after at shared in
+                rw way.homes-is (elim way.if-end-cursor.branch [
+                  | inl shorter ↦ rw shorter.homes-is both
+                  | inr longer ↦ rw longer.homes-is own
+                ])
+            | inr way ↦ rw way.homes-is own
+          ] in
+    let learns = known.measure_body.ensures.learns in
+    record {
+      env = keeps_all _ _ learns known.loop-vty.invariant.owns;
+      homes = λ h at. learns.owns _ (all h at);
+    }
+
+pub emit-function_code-returns-clause-learns : goal.emit-function_code-returns-clause-learns-goal
+emit-function_code-returns-clause-learns known =
+    let before : Learns known.args.types.old known.borrow-measure_body-3.new (λ _. ⊤) =
+          grind_qf only (known.loop-vty.invariant, known.measure_body.ensures) in
+    elim known.after-try-env-2.branch [
+      | inl way ↦ grind_qf only (before, way, known.end-ctx-types)
+      | inr (inl way) ↦ grind_qf only (before, way, known.end-ctx-types)
+      | inr (inr (inl way)) ↦ grind_qf only (before, way, known.end-ctx-types)
+      | inr (inr (inr (inl way))) ↦ grind_qf only (before, way, known.end-ctx-types)
+      | inr (inr (inr (inr (inl way)))) ↦ grind_qf only (before, way, known.end-ctx-types)
+      | inr (inr (inr (inr (inr way)))) ↦ grind_qf only (before, way, known.end-ctx-types)
+    ]
+
+pub emit-function_code-emit_body-requires-clause-ready :
+    goal.emit-function_code-emit_body-requires-clause-ready-goal
+emit-function_code-emit_body-requires-clause-ready known =
+    let ready = known.loop-pi.invariant in
+    elim known.after-match-entry.branch [
+      | inl way ↦
+          let keeps = way.eval_place.ensures.keeps in
+          rw way.ctx-is record {
+            env = rw keeps.env (keeps_all _ _ keeps.learns ready.env);
+            homes = rw keeps.homes (λ h at. keeps.learns.owns _ (ready.homes h at));
+          }
+      | inr way ↦ rw way.ctx-is ready
+    ]
