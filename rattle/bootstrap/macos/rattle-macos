@@ -185,12 +185,13 @@ def cmd_selfhost(args: argparse.Namespace) -> None:
     s3 = REPO_DIR / "build/stage3"
     s4 = REPO_DIR / "build/stage4"
     dylib = REPO_DIR / "build/libantt_facade.dylib"
+    given = ["--dylib", str(dylib)] if dylib.is_file() else []  # without one, each stage builds its own
     subprocess.run(
-        [sys.executable, str(MACOS_DIR / "build_rattle.py"), "build-rattle", str(compiler), str(s3), "--dylib", str(dylib), "-j", str(args.jobs)],
+        [sys.executable, str(MACOS_DIR / "build_rattle.py"), "build-rattle", str(compiler), str(s3), *given, "-j", str(args.jobs)],
         check=True,
     )
     subprocess.run(
-        [sys.executable, str(MACOS_DIR / "build_rattle.py"), "build-rattle", str(s3 / "rattle"), str(s4), "--dylib", str(dylib), "-j", str(args.jobs)],
+        [sys.executable, str(MACOS_DIR / "build_rattle.py"), "build-rattle", str(s3 / "rattle"), str(s4), *given, "-j", str(args.jobs)],
         check=True,
     )
     subprocess.run(["cmp", str(s3 / "rattle"), str(s4 / "rattle")], check=True)
