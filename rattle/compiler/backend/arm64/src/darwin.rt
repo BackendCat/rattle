@@ -286,16 +286,19 @@ pub fn darwin_value(table: Translated, linux: u32) -> u32 {
         Translated::WaitSignal => linux_signal(linux),
         // `time.h`. Linux: REALTIME 0, MONOTONIC 1, PROCESS_CPUTIME_ID 2, THREAD_CPUTIME_ID 3, MONOTONIC_RAW 4,
         // REALTIME_COARSE 5, MONOTONIC_COARSE 6, BOOTTIME 7. Darwin: REALTIME 0, MONOTONIC_RAW 4,
-        // MONOTONIC_RAW_APPROX 5, MONOTONIC 6, UPTIME_RAW 8, PROCESS_CPUTIME_ID 12, THREAD_CPUTIME_ID 16. The
-        // coarse clocks go to the ones that Darwin has of the same kind, and 8 and above are Linux's alarm and
-        // TAI clocks, or Darwin's, that a program for Linux doesn't mean.
+        // MONOTONIC_RAW_APPROX 5, MONOTONIC 6, UPTIME_RAW 8, PROCESS_CPUTIME_ID 12, THREAD_CPUTIME_ID 16.
+        // Linux's three MONOTONIC clocks stand still while the machine sleeps, and BOOTTIME goes on. On Darwin
+        // UPTIME_RAW stands still (as does 9, its approximate form, which can be milliseconds old), and the kernel
+        // measures its timeouts by it. But it isn't kept in step with the network's time, as Linux's 1 and 6 are:
+        // no clock of Darwin's both stands still and is. 8 and above are Linux's alarm and TAI clocks, or
+        // Darwin's, that a program for Linux doesn't mean.
         Translated::Clock => match linux {
-            1 => 6,
+            1 | 4 | 6 => 8,
             2 => 12,
             3 => 16,
             5 => 0,
             7 => 6,
-            0 | 4 | 6 => linux,
+            0 => 0,
             _ => NO_SUCH_NUMBER,
         },
     }

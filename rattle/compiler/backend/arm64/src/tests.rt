@@ -504,7 +504,7 @@ fn each_call_of_the_time_group_has_a_routine() {
     // Only clock 0 may be set, so every other number is refused outright, before the pointer is
     // looked at. The table of `clock_gettime` must not stand in for that: it would carry Linux's
     // REALTIME_COARSE (5) through to Darwin's settable REALTIME, and would write Darwin's 6 for
-    // clocks 1 and 7. Writing its no-such-number would be wrong in a quieter way, leaning on Darwin
+    // clock 7. Writing its no-such-number would be wrong in a quieter way, leaning on Darwin
     // to reject clock 64 and answering EFAULT first when the timespec is null.
     let b = emit_syscall("clock_settime");
     assert!(!has_word(&b, movz(X0, NO_SUCH_NUMBER, 0)));
@@ -614,12 +614,12 @@ fn each_record_lock_has_darwins_command() {
 #[test]
 fn the_clock_that_linux_names_is_the_one_that_darwin_reads() {
     assert_eq!(darwin_value(Translated::Clock, 0), 0); // REALTIME
-    assert_eq!(darwin_value(Translated::Clock, 1), 6); // MONOTONIC
+    assert_eq!(darwin_value(Translated::Clock, 1), 8); // MONOTONIC
     assert_eq!(darwin_value(Translated::Clock, 2), 12); // PROCESS_CPUTIME_ID
     assert_eq!(darwin_value(Translated::Clock, 3), 16); // THREAD_CPUTIME_ID
-    assert_eq!(darwin_value(Translated::Clock, 4), 4); // MONOTONIC_RAW
+    assert_eq!(darwin_value(Translated::Clock, 4), 8); // MONOTONIC_RAW
     assert_eq!(darwin_value(Translated::Clock, 5), 0); // REALTIME_COARSE
-    assert_eq!(darwin_value(Translated::Clock, 6), 6); // MONOTONIC_COARSE
+    assert_eq!(darwin_value(Translated::Clock, 6), 8); // MONOTONIC_COARSE
     assert_eq!(darwin_value(Translated::Clock, 7), 6); // BOOTTIME
 }
 
@@ -744,6 +744,7 @@ fn the_clock_routine_translates_and_checks_the_int_that_comes_back() {
     let b = emit_syscall("clock_gettime");
     assert!(b.failure().is_none());
     assert!(has_word(&b, cmp_imm(X0, 1)));
+    assert!(has_word(&b, movz(X0, 8, 0)));
     assert!(has_word(&b, movz(X0, 6, 0)));
     assert!(has_word(&b, cmp_imm(X0, 7)));
     assert!(has_word(&b, movz(X0, NO_SUCH_NUMBER, 0)));
