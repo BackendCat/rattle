@@ -1,0 +1,109 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a process asks about itself: its group and session, its users and groups, its priority, and what it has used.
+//! Each buffer starts full of 0xaa, so a field that the call leaves alone shows.
+//!
+//! `setsid` needs a process that doesn't lead its group, so start it from a script and not from a shell with job control.
+//! Under QEMU's user mode its group's priority is 20, that of QEMU's own second thread.
+
+use std::hint::black_box;
+use std::os::linux;
+
+const SELF: u32 = 0;
+const CHILDREN: u32 = -1i32 as u32;
+const NOBODY: u32 = 0x7fff_fff0;
+
+fn word(bytes: &[u8], at: usize) -> u64 {
+    let mut it = [0u8; 8];
+    it.copy_from_slice(&bytes[at..at + 8]);
+    u64::from_le_bytes(it)
+}
+
+/// The seconds and microseconds that this process ran, and its most memory in KiB.
+fn usage(who: u32) -> ([u64; 4], u64) {
+    let mut it = [0xaau8; 144];
+    assert_eq!(linux::getrusage(who, &mut it), 0);
+    ([word(&it, 0), word(&it, 8), word(&it, 16), word(&it, 24)], word(&it, 32))
+}
+
+fn groups_and_sessions() {
+    let me = linux::getpid();
+    println!("getpgrp is getpgid of itself: {}", linux::getpgrp() == linux::getpgid(0) && linux::getpgrp() == linux::getpgid(me as u32));
+    // On Linux this is 0 if the leader is outside this process's PID namespace, as in a sandbox.
+    println!("getsid of itself: {}", linux::getsid(0) >= 0 && linux::getsid(0) == linux::getsid(me as u32));
+    println!("nobody's group {}, session {}", linux::getpgid(NOBODY), linux::getsid(NOBODY));
+    println!("negative: group {}, session {}", linux::getpgid(-1i32 as u32), linux::getsid(-1i32 as u32));
+    println!("setsid makes it the leader: {}", linux::setsid() == me);
+    println!("then group and session are its own: {}", linux::getpgrp() == me && linux::getsid(0) == me);
+    println!("setsid again: {}", linux::setsid());
+}
+
+fn users_and_groups() {
+    let (mut real, mut effective, mut saved) = ([0xaau8; 4], [0xaau8; 4], [0xaau8; 4]);
+    let answer = linux::getresuid(&mut real, &mut effective, &mut saved);
+    let same = u32::from_le_bytes(real) as isize == linux::getuid() && u32::from_le_bytes(effective) as isize == linux::geteuid();
+    println!("getresuid: {answer}, as getuid and geteuid: {same}, saved: {}", saved == effective);
+    let answer = linux::getresgid(&mut real, &mut effective, &mut saved);
+    let same = u32::from_le_bytes(real) as isize == linux::getgid() && u32::from_le_bytes(effective) as isize == linux::getegid();
+    println!("getresgid: {answer}, as getgid and getegid: {same}, saved: {}", saved == effective);
+
+    // Four bytes more than the call may write.
+    let mut list = [0xaau8; 4100];
+    let count = linux::getgroups(1024, &mut list[..4096]);
+    let is_written = count >= 0 && list[..4 * count as usize].chunks(4).all(|it| it != [0xaa; 4]);
+    println!("getgroups: {}", is_written && list[4 * count as usize] == 0xaa);
+    // A list of one group, or none, leaves no size between 0, which asks for the count, and enough.
+    let is_refused = count < 2 || linux::getgroups(count as u32 - 1, &mut list[..4 * count as usize - 4]) == -22;
+    println!("one place too few is refused, if there are two groups: {is_refused}");
+}
+
+/// Linux's call answers 20 less the nice value. The test has to start with one of 0 to 5, and zsh gives a job in the
+/// background 5.
+fn priorities() {
+    println!("at the start: {}", (15..=20).contains(&linux::getpriority(0, 0)));
+    println!("nice 5: {}, then {}", linux::setpriority(0, 0, 5), linux::getpriority(0, 0));
+    println!("its group: {}", linux::getpriority(1, 0));
+    // The highest of all the user's processes, so at least this one's.
+    println!("its user: {}", (15..=40).contains(&linux::getpriority(2, 0)));
+    // Only root may go down, and then to 25.
+    let answer = linux::setpriority(0, 0, -5i32 as u32);
+    println!("nice -5: {}", matches!((answer, linux::getpriority(0, 0)), (0, 25) | (-13, 15)));
+    println!("nice 50: {}, then {}", linux::setpriority(0, 0, 50), linux::getpriority(0, 0));
+    println!("another kind: {} {}", linux::getpriority(3, 0), linux::setpriority(3, 0, 19));
+    println!("a negative kind: {} {}", linux::getpriority(-1i32 as u32, 0), linux::setpriority(-1i32 as u32, 0, 19));
+    println!("nobody: {} {}", linux::getpriority(0, NOBODY), linux::setpriority(0, NOBODY, 19));
+    println!("a negative number: {} {}", linux::getpriority(0, -1i32 as u32), linux::setpriority(0, -1i32 as u32, 19));
+    println!("a negative user: {} {}", linux::getpriority(2, -1i32 as u32), linux::setpriority(2, -1i32 as u32, 19));
+}
+
+fn used() {
+    let children = usage(CHILDREN);
+    let (_, before) = usage(SELF);
+    let mut memory = vec![0u8; 64 << 20];
+    let mut sum = 0u64;
+    for round in 0..4u64 {
+        for (i, byte) in memory.iter_mut().enumerate() {
+            *byte = byte.wrapping_add((i as u64 ^ round) as u8);
+            sum = sum.wrapping_add(*byte as u64);
+        }
+    }
+    black_box(sum);
+    let (times, after) = usage(SELF);
+    println!("microseconds below a million: {}", times[1] < 1_000_000 && times[3] < 1_000_000);
+    println!("it ran, for less than an hour: {}", times[0] + times[1] > 0 && times[0] < 3600 && times[2] < 3600);
+    // On Linux both numbers outlive `exec`: the most memory of the program before this one, so the rise can be less than
+    // 64 MiB, and what the children used that ended before it.
+    println!("64 MiB more, in KiB: {}", after >= 60 << 10 && after - before < 100 << 10);
+    let is_filled = children.0[1] < 1_000_000 && children.0[3] < 1_000_000;
+    println!("no child ends meanwhile: {}", is_filled && usage(CHILDREN) == children);
+    let mut it = [0xaau8; 144];
+    println!("another kind: {}, and the buffer is left alone: {}", linux::getrusage(5, &mut it), it == [0xaa; 144]);
+}
+
+fn main() {
+    groups_and_sessions();
+    users_and_groups();
+    priorities();
+    used();
+}

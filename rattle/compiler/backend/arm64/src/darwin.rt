@@ -5,7 +5,7 @@
 
 use crate::numbers::{darwin_signal, linux_signal};
 
-pub const LIBSYSTEM_IMPORTS: [&str; 115] = [
+pub const LIBSYSTEM_IMPORTS: [&str; 123] = [
     "_exit",                                 //  0
     "___error",                              //  1
     "_read",                                 //  2
@@ -121,6 +121,14 @@ pub const LIBSYSTEM_IMPORTS: [&str; 115] = [
     "_pthread_main_np",                      // 112
     "_kqueue",                               // 113
     "_kevent",                               // 114
+    "_getpgrp",                              // 115
+    "_getpgid",                              // 116
+    "_getsid",                               // 117
+    "_setsid",                               // 118
+    "_getgroups",                            // 119
+    "_getpriority",                          // 120
+    "_setpriority",                          // 121
+    "_getrusage",                            // 122
 ];
 
 /// C's `exit`, which flushes its streams and runs its handlers, as in a hosted program on x86-64. `_exit` does neither.
@@ -236,6 +244,14 @@ pub const IMP_UTIME: u32 = 111;
 pub const IMP_PTHREAD_MAIN_NP: u32 = 112;
 pub const IMP_KQUEUE: u32 = 113;
 pub const IMP_KEVENT: u32 = 114;
+pub const IMP_GETPGRP: u32 = 115;
+pub const IMP_GETPGID: u32 = 116;
+pub const IMP_GETSID: u32 = 117;
+pub const IMP_SETSID: u32 = 118;
+pub const IMP_GETGROUPS: u32 = 119;
+pub const IMP_GETPRIORITY: u32 = 120;
+pub const IMP_SETPRIORITY: u32 = 121;
+pub const IMP_GETRUSAGE: u32 = 122;
 
 /// What `RT_LIMIT` calls, in this order. Only a program that C calls has these, in the next free slots.
 /// They have slots of their own even if the program declares the same symbols, since those can be from its `--image`.
@@ -345,6 +361,11 @@ pub enum CallKind {
     Utimes,
     Futimesat,
     Wait4,
+    /// The real, effective and saved number, of the user or else of the group.
+    ThreeIds(bool),
+    Getpriority,
+    Setpriority,
+    Getrusage,
     Sigaction,
     Sigprocmask,
     CloseRange,
@@ -492,6 +513,16 @@ pub fn lookup_syscall(name: &str) -> CallKind {
         "fork" => CallKind::DirectInt(IMP_FORK),
         "execve" => CallKind::DirectInt(IMP_EXECVE),
         "wait4" => CallKind::Wait4,
+        "getpgrp" => CallKind::DirectWord(IMP_GETPGRP),
+        "getpgid" => CallKind::DirectInt(IMP_GETPGID),
+        "getsid" => CallKind::DirectInt(IMP_GETSID),
+        "setsid" => CallKind::DirectInt(IMP_SETSID),
+        "getgroups" => CallKind::DirectInt(IMP_GETGROUPS),
+        "getresuid" => CallKind::ThreeIds(true),
+        "getresgid" => CallKind::ThreeIds(false),
+        "getpriority" => CallKind::Getpriority,
+        "setpriority" => CallKind::Setpriority,
+        "getrusage" => CallKind::Getrusage,
         "rt_sigaction" => CallKind::Sigaction,
         // The second is the first with `how` 0 and no old mask, for `std::signal`.
         "rt_sigprocmask" | "rt_sigprocmask_block" => CallKind::Sigprocmask,

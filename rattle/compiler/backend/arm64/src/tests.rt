@@ -10,7 +10,7 @@ use crate::data::{Interner, only_function};
 use crate::emit::{Home, atomic_width, begins_in_the_end, compile_function, place_homes, read_variant, refuse_missing};
 use crate::arm64::{
     BASE_REG, Cond, FP, LIMIT_REG, LR, NOP, RET, SP, X0, X1, X2, X3, X4, X6, X8, X9, X10, X11, X12, X13, X15, X16, X17,
-    X19, X20, XZR, add_imm, add_reg, adr, b_cond, b_rel, bl_rel, blr, br, brk, cbnz, cbz, cmn_imm, cmp_imm, cmp_reg,
+    X19, X20, X21, XZR, add_imm, add_reg, adr, b_cond, b_rel, bl_rel, blr, br, brk, cbnz, cbz, cmn_imm, cmp_imm, cmp_reg,
     csel, cset, ldp_off, ldr_uoff, ldur, lsr_imm, mov_reg, mov_sp, movk, movn, movz, mul, orr_reg, stp_off, stp_pre,
     str_uoff, stur, sub_imm, sub_reg, sub_sp_reg, sxt, uxt,
 };
@@ -20,9 +20,10 @@ use crate::buf::{
 };
 use crate::darwin::{
     darwin_value, lookup_syscall, CallKind, DylibImport, Translated, IMP_CLOCK_SETTIME, IMP_ERROR, IMP_EXIT,
-    IMP_EXIT_AT_ONCE, IMP_FCNTL, IMP_FSYNC, IMP_GETTIMEOFDAY, IMP_KEVENT, IMP_KQUEUE, IMP_LINKAT, IMP_PTHREAD_GETSPECIFIC,
-    IMP_PTHREAD_KEY_CREATE, IMP_PTHREAD_MAIN_NP, IMP_PTHREAD_SETSPECIFIC, IMP_SETTIMEOFDAY, IMP_TIME, IMP_TIMES,
-    IMP_UTIME, IMP_WRITE, LIBSYSTEM_IMPORTS, MOST_BUFFERS, MOST_BYTES, NO_SUCH_NUMBER,
+    IMP_EXIT_AT_ONCE, IMP_FCNTL, IMP_FSYNC, IMP_GETGROUPS, IMP_GETPGID, IMP_GETPGRP, IMP_GETPRIORITY,
+    IMP_GETRUSAGE, IMP_GETSID, IMP_GETTIMEOFDAY, IMP_KEVENT, IMP_KQUEUE, IMP_LINKAT, IMP_PTHREAD_GETSPECIFIC,
+    IMP_PTHREAD_KEY_CREATE, IMP_PTHREAD_MAIN_NP, IMP_PTHREAD_SETSPECIFIC, IMP_SETPRIORITY, IMP_SETSID,
+    IMP_SETTIMEOFDAY, IMP_TIME, IMP_TIMES, IMP_UTIME, IMP_WRITE, LIBSYSTEM_IMPORTS, MOST_BUFFERS, MOST_BYTES, NO_SUCH_NUMBER,
 };
 use crate::linux_runtime::{SYS_GETPID, SYS_GETTID, SYS_WRITE, emit_spawn_dynamic};
 use crate::numbers::*;
@@ -548,6 +549,56 @@ fn each_call_that_waits_for_a_signal_has_a_routine() {
     assert!(LIBSYSTEM_IMPORTS[IMP_KQUEUE as usize] == "_kqueue");
     assert!(LIBSYSTEM_IMPORTS[IMP_KEVENT as usize] == "_kevent");
     assert_eq!(emit_syscall("rt_sigprocmask_block").words, emit_syscall("rt_sigprocmask").words);
+}
+
+/// What a process can ask about itself. The saved numbers equal the effective ones in any test that can't change its user,
+/// so their places in Darwin's record are checked here: real, effective, saved.
+#[test]
+fn each_call_about_a_process_has_a_routine() {
+    for (slot, symbol) in [(IMP_GETPGRP, "_getpgrp"), (IMP_GETPGID, "_getpgid"), (IMP_GETSID, "_getsid"),
+        (IMP_SETSID, "_setsid"), (IMP_GETGROUPS, "_getgroups"), (IMP_GETPRIORITY, "_getpriority"),
+        (IMP_SETPRIORITY, "_setpriority"), (IMP_GETRUSAGE, "_getrusage")] {
+        assert!(LIBSYSTEM_IMPORTS[slot as usize] == symbol);
+    }
+    for (name, slot) in [("getpgid", IMP_GETPGID), ("getsid", IMP_GETSID), ("setsid", IMP_SETSID),
+        ("getgroups", IMP_GETGROUPS), ("setpriority", IMP_SETPRIORITY), ("getrusage", IMP_GETRUSAGE)] {
+        let b = emit_syscall(name);
+        assert!(b.failure().is_none());
+        assert_eq!(called_imports(&b), [slot, IMP_ERROR]);
+        assert!(has_word(&b, sxt(Width::B32, X0, X0)));
+    }
+    assert!(calls_only(&emit_syscall("getpgrp"), IMP_GETPGRP));
+    for (name, places) in [("getresuid", [7, 5, 9]), ("getresgid", [8, 6, 10])] {
+        let b = emit_syscall(name);
+        assert!(b.failure().is_none());
+        // A sandbox can refuse the record. Then the call fails, and doesn't give what was on the stack.
+        let size = b.words.iter().position(|&word| word == cmp_imm(X0, 136)).unwrap();
+        assert!(b.words[size + 1] & 0xff00_001f == 0x5400_0001); // b.ne
+        assert!(has_word(&b, movn(X0, 0, 0))); // `proc_pidinfo` answers 0 for an error, which has to become -1
+        let first = b.words.iter().position(|&word| word == ldr_uoff(Width::B32, X9, SP, places[0])).unwrap();
+        for (i, pointer) in [X19, X20, X21].into_iter().enumerate() {
+            assert_eq!(b.words[first + 2 * i], ldr_uoff(Width::B32, X9, SP, places[i]));
+            assert_eq!(b.words[first + 2 * i + 1], str_uoff(Width::B32, X9, pointer, 0));
+        }
+    }
+    // No test program sees these: a nice value of -1, which only root can set, is no error unless errno says so, and
+    // of the two cuts at the end of the range, to 19 on the way in and to 1 on the way out, each hides the other.
+    let b = emit_syscall("getpriority");
+    assert!(b.failure().is_none());
+    assert_eq!(called_imports(&b), [IMP_ERROR, IMP_GETPRIORITY, IMP_ERROR]);
+    assert!(has_word(&b, str_uoff(Width::B32, XZR, X0, 0)));
+    // -1 with errno 0 is a nice value: the word after the load of errno skips the error.
+    let read = b.words.iter().position(|&word| word == ldr_uoff(Width::B32, X0, X0, 0)).unwrap();
+    assert!(b.words[read + 1] & 0xff00_001f == 0xb400_0000); // cbz x0
+    assert!(has_word(&b, sxt(Width::B32, X19, X0)));
+    assert!(has_word(&b, csel(X0, X0, X9, Cond::Ge)));
+    // An argument of 32 bits can have anything above them.
+    assert!(has_word(&b, uxt(Width::B32, X0, X0)));
+    let b = emit_syscall("setpriority");
+    assert!(has_word(&b, sxt(Width::B32, X2, X2)));
+    assert!(has_word(&b, uxt(Width::B32, X0, X0)));
+    assert!(has_word(&b, movz(X9, 19, 0)));
+    assert!(has_word(&b, csel(X2, X2, X9, Cond::Le)));
 }
 
 #[test]

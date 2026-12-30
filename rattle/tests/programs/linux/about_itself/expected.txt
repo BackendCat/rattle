@@ -1,0 +1,27 @@
+getpgrp is getpgid of itself: true
+getsid of itself: true
+nobody's group -3, session -3
+negative: group -3, session -3
+setsid makes it the leader: true
+then group and session are its own: true
+setsid again: -1
+getresuid: 0, as getuid and geteuid: true, saved: true
+getresgid: 0, as getgid and getegid: true, saved: true
+getgroups: true
+one place too few is refused, if there are two groups: true
+at the start: true
+nice 5: 0, then 15
+its group: 15
+its user: true
+nice -5: true
+nice 50: 0, then 1
+another kind: -22 -22
+a negative kind: -22 -22
+nobody: -3 -3
+a negative number: -3 -3
+a negative user: -3 -3
+microseconds below a million: true
+it ran, for less than an hour: true
+64 MiB more, in KiB: true
+no child ends meanwhile: true
+another kind: -22, and the buffer is left alone: true

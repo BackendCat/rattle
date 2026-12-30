@@ -464,9 +464,6 @@ fn check_utimensat_empty() -> Result<(), u8> {
     Ok(())
 }
 
-/// Two `UTIME_OMIT`s answer 0 before anything else is read. Linux says so in the call itself,
-/// above the flags, the descriptor and the path: a path that is not there answers 0, and so does
-/// one with every flag bit set.
 /// The working directory, reached by an empty pathname beside AT_FDCWD. Linux walks no component
 /// and stamps `fs->pwd`; this port has no way to say that to Darwin, whose `namei` refuses an empty
 /// name, so it spells the directory `.` instead -- which is what this tree's Windows port does for
@@ -515,6 +512,9 @@ fn check_utimensat_here() -> Result<(), u8> {
     Ok(())
 }
 
+/// Two `UTIME_OMIT`s answer 0 before anything else is read. Linux says so in the call itself,
+/// above the flags, the descriptor and the path: a path that is not there answers 0, and so does
+/// one with every flag bit set.
 #[unconfined]
 fn check_utimensat_omit() -> Result<(), u8> {
     let gone = b"utimensat_gone\0";
