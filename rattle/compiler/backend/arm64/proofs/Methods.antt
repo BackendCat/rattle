@@ -5,7 +5,10 @@ from RattleGenerated.Prelude use ThisTarget, ⊤
 mod Methods {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.arm64_macos.crate.needs {𝓁} as goal
 from Rattle.arm64_macos.crate.proofs.Adapters {𝓁} use keeps_all
+from Rattle.arm64_macos.crate.proofs.Keeping {𝓁} use chain, queued, unchanged
+from Rattle.arm64_macos.specs use Keeps
 from Rattle.layout.specs.Interpreting use Learns
+from std.Logic use inl, inr
 from RattleLanguage.Proofs.Usable.Lists use each_rest
 from std.List use ◌∷◌
 from std.Path use refl, ◌≡◌
@@ -38,8 +41,24 @@ emit-impl-FnCtx-a-b-call_generic_method-loop-witness-preserved known =
     let learns : Learns known.loop-witness.self.types.old known.borrow-end_arm.new.types.old (λ _. ⊤) =
           grind_qf in
     let same : known.borrow-end_arm.new.env ≡ known.loop-witness.self.env = grind_qf in
+    let now = known.loop-witness.self in
+    let held = known.borrow-unless_table.new in
+    let after = known.borrow-method_of.new in
+    let queue = known.match-method_of.self-interner in
+    let arm = record after { interner = record after.interner { old = queue } } in
+    let kept : Keeps after arm = elim known.match-method_of.branch [
+      | inl way ↦
+          let args = rw way.in-Ok.is at known.method_of.ensures.owned in
+          rw way.self-interner-is (queued after way.borrow-intern_callee.new way.intern_callee-cid.ensures.witnesses
+            (λ own. way.intern_callee-cid.ensures.keys after.types.old own args))
+      | inr way ↦ rw way.self-interner-is (unchanged after)
+    ] in
+    let whole = chain known.args.self.old arm known.borrow-end_arm.new
+          (chain known.args.self.old after arm (chain known.args.self.old held after (chain known.args.self.old now held known.loop-witness.invariant.keeps
+            known.unless_table.ensures.keeps) known.method_of.ensures.keeps) kept)
+          known.end_arm.ensures.keeps in
     record {
-      keeps = grind_qf;
+      keeps = whole;
       env = rw same (keeps_all _ _ learns before.env);
       remaining = λ w at. learns.owns _ (rest w at);
     }
@@ -73,8 +92,24 @@ emit-impl-FnCtx-a-b-eval_function_pointer-loop-witness-preserved known =
     let learns : Learns known.loop-witness.self.types.old known.borrow-end_arm.new.types.old (λ _. ⊤) =
           grind_qf in
     let same : known.borrow-end_arm.new.env ≡ known.loop-witness.self.env = grind_qf in
+    let now = known.loop-witness.self in
+    let held = known.borrow-unless_table.new in
+    let after = known.borrow-method_of-in-Method.new in
+    let queue = known.match-method_of.self-interner in
+    let arm = record after { interner = record after.interner { old = queue } } in
+    let kept : Keeps after arm = elim known.match-method_of.branch [
+      | inl way ↦
+          let args = rw way.in-Ok.is at known.method_of.ensures.owned in
+          rw way.self-interner-is (queued after way.borrow-intern_descriptor-in-Ok.new way.intern_descriptor-cid-in-Ok.ensures.witnesses
+            (λ own. way.intern_descriptor-cid-in-Ok.ensures.keys after.types.old own args))
+      | inr way ↦ rw way.self-interner-is (unchanged after)
+    ] in
+    let whole = chain known.args.self.old arm known.borrow-end_arm.new
+          (chain known.args.self.old after arm (chain known.args.self.old held after (chain known.args.self.old now held known.loop-witness.invariant.keeps
+            known.unless_table.ensures.keeps) known.method_of.ensures.keeps) kept)
+          known.end_arm.ensures.keeps in
     record {
-      keeps = grind_qf;
+      keeps = whole;
       env = rw same (keeps_all _ _ learns before.env);
       remaining = λ w at. learns.owns _ (rest w at);
     }

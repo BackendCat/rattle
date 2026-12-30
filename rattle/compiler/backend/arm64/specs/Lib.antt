@@ -15,6 +15,13 @@ Ready ctx = record {
   homes : Each (λ h. Owns ctx.types.old h.ty) ctx.homes;
 }
 
+-- A fixup names a callee or a table by its position in these vectors.
+abbrev pub OwnsKeys : Known → Interner → Type 0
+OwnsKeys types interner = record {
+  callees : Each (λ c. Each (Owns types) c.args) interner.callees;
+  tables : Each (Owns types) interner.tables;
+}
+
 abbrev pub Keeps : Context → Context → Type 0
 Keeps old new = record {
   learns : Learns old.types.old new.types.old λ _. ⊤;
@@ -24,6 +31,7 @@ Keeps old new = record {
   result : new.result_ty ≡ old.result_ty;
   tables : new.interner.old.witnesses ≡ old.interner.old.witnesses;
   last : new.interner.new ≡ old.interner.new;
+  keys : OwnsKeys old.types.old old.interner.old → OwnsKeys new.types.old new.interner.old;
 }
 
 -- Each vector lane can add layout information that later lanes use.
@@ -50,14 +58,8 @@ Advanced old new = record {
   end : new.types.new ≡ old.types.new;
   tables : new.interner.old.witnesses ≡ old.interner.old.witnesses;
   last : new.interner.new ≡ old.interner.new;
+  keys : OwnsKeys old.types.old old.interner.old → OwnsKeys new.types.old new.interner.old;
   ready : Ready new;
-}
-
--- A fixup names a callee or a table by its position in these vectors.
-abbrev pub OwnsKeys : Known → Interner → Type 0
-OwnsKeys types interner = record {
-  callees : Each (λ c. Each (Owns types) c.args) interner.callees;
-  tables : Each (Owns types) interner.tables;
 }
 
 -- A pending field carries its offset and type. The other tasks each use just one type.

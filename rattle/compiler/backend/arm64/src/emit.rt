@@ -767,6 +767,7 @@ struct FnCtx<'a, 'b> {
 
 impl<'a, 'b> FnCtx<'a, 'b> {
     fn load_generic_table(&mut self, arg: GenericArg, rd: u32) -> Result<(), Stop>
+        requires env_owned { OwnsAll self.old.types.old self.old.env }
         ensures same { self.new.types ≡ self.old.types }
         ensures keeps { specs.Keeps self.old self.new }
     {
@@ -816,6 +817,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
 
     /// Goes to `next` unless the table in `held` is the witness's.
     fn unless_table(&mut self, held: u32, witness: Concrete, scratch: u32, next: usize)
+        requires witness_owned { Owns self.old.types.old witness }
         ensures same { self.new.types ≡ self.old.types }
         ensures keeps { specs.Keeps self.old self.new }
     {
@@ -3730,6 +3732,7 @@ pub fn compile_function(
     requires table_owned { Each (λ row. Each (Owns types.old) row.1) interner.old.witnesses }
     ensures learns { Learns types.old types.new λ _. ⊤ }
     ensures same { interner.new.witnesses ≡ interner.old.witnesses }
+    ensures keys { specs.OwnsKeys types.old interner.old → specs.OwnsKeys types.new interner.new }
 {
     interner.opened.clear();
     let mut b = CodeBuf::new();
@@ -3815,6 +3818,7 @@ fn function_code(
     requires table_owned { Each (λ row. Each (Owns types.old) row.1) interner.old.witnesses }
     ensures learns { Learns types.old types.new λ _. ⊤ }
     ensures same { interner.new.witnesses ≡ interner.old.witnesses }
+    ensures keys { specs.OwnsKeys types.old interner.old → specs.OwnsKeys types.new interner.new }
 {
     let env = types
         .instantiate(&func.generics, generic_args)

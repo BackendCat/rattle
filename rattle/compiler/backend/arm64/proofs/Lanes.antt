@@ -5,9 +5,11 @@ from RattleGenerated.Prelude use ThisTarget, ⊤
 mod Lanes {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.arm64_macos.crate.needs {𝓁} as goal
 from Rattle.arm64_macos.crate.proofs.Intrinsic {𝓁} use kept_ready
-from Rattle.arm64_macos.specs use Ready, Walking
+from Rattle.arm64_macos.crate.proofs.Keeping {𝓁} use chain
+from Rattle.arm64_macos.specs use Keeps, Ready, Walking
 from Rattle.arm64_macos.types use emit-FnCtx as Context
 from Rattle.layout.specs.Interpreting use Known, Learns
+from std.Logic use inl, inr
 
 -- The layout can extend the table before the first lane.
 pub start : (before : Context) (types : Known) → Ready before
@@ -113,8 +115,22 @@ emit-impl-FnCtx-a-b-emit_vector-scalar_ty_of-ts-requires known =
 pub emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-2-preserved :
     goal.emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-2-preserved-goal
 emit-impl-FnCtx-a-b-emit_vector-loop-i-in-Simd-2-preserved known =
+    let start = known.args.self.old in
+    let step = known.loop-i-in-Simd-2 in
     let after = known.after-match-inner.self in
+    let more : Keeps step.self after =
+          elim known.after-match-inner.branch [
+            | inl way ↦ grind_qf only (way)
+            | inr (inl way) ↦ grind_qf only (way)
+            | inr (inr (inl way)) ↦ grind_qf only (way)
+            | inr (inr (inr (inl way))) ↦ grind_qf only (way)
+            | inr (inr (inr (inr (inl way)))) ↦ grind_qf only (way)
+            | inr (inr (inr (inr (inr (inl way))))) ↦ grind_qf only (way)
+            | inr (inr (inr (inr (inr (inr (inl way)))))) ↦ grind_qf only (way)
+            | inr (inr (inr (inr (inr (inr (inr way)))))) ↦ grind_qf only (way)
+          ] in
+    let keeps = chain start step.self after step.invariant.keeps more in
     record {
-      keeps = grind_qf;
-      ready = kept_ready known.args.self.old after grind_qf known.requires.ready;
+      keeps = keeps;
+      ready = kept_ready start after keeps known.requires.ready;
     }
