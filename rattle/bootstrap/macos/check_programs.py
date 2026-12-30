@@ -403,13 +403,10 @@ class Builder:
         def make():
             if output.exists():
                 return
-            given = built.crate.attributes
             library = [it.crate.name for it in built.all if is_library(it.crate)]
             words = ["build", "--unproved", "--target", "arm64-macos", *level, "--crate-name", built.crate.name,
                      "--threads", self.threads, *crate_words(built.crate, library, built.is_tested)]
-            for option in ("foreign_stack", "stack_size", "table_space"):
-                if given.get(option):
-                    words += ["--" + option.replace("_", "-"), given[option]]
+            # The compiler refuses `stack_size` and `table_space` for ARM64, so a test that sets one runs without it.
             for it in built.all:
                 root = built.root if it is built and not built.lists_tests else f"{it.stem}.rti"
                 words.append(",".join([f"{it.crate.name}={root}", *(dep.crate.name for dep in it.direct)]))
