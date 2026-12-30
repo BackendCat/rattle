@@ -1,0 +1,59 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the kernel does with the arguments of `truncate`, `rt_sigprocmask` and `rt_sigaction`.
+
+use std::fs;
+use std::os::linux;
+use std::os::unproved::{exit_group_at_once, fork, set_signal_action, set_signal_mask, wait4};
+
+const SIGPIPE: u32 = 13;
+
+/// How a child ends that writes to a pipe with no reader, after it set this action and this mask.
+#[unconfined]
+fn writes_to_nobody(handler: u8, mask: &[u8; 8]) -> [u8; 4] {
+    let mut ends = [0u8; 8];
+    linux::pipe2(&mut ends, 0);
+    let reader = u32::from_le_bytes([ends[0], ends[1], ends[2], ends[3]]);
+    let writer = u32::from_le_bytes([ends[4], ends[5], ends[6], ends[7]]);
+    unsafe { linux::close(reader) };
+    let child = unsafe { fork() };
+    if child == 0 {
+        let mut action = [0u8; 32];
+        action[0] = handler;
+        if unsafe { set_signal_action(SIGPIPE, &action) } != 0 { exit_group_at_once(100); }
+        if set_signal_mask(2, mask, None) != 0 { exit_group_at_once(101); }
+        let answer = linux::write(writer, b"x");
+        exit_group_at_once((0 - answer) as u8);
+    }
+    unsafe { linux::close(writer) };
+    let mut status = [0u8; 4];
+    wait4(child as i32, &mut status, 0);
+    status
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let folder = std::env::args().nth(1).unwrap();
+    let path = format!("{folder}/long");
+    fs::write(&path, "x").unwrap();
+    let ended = format!("{path}\0");
+    println!("5 GiB: {} {}", linux::truncate(ended.as_bytes(), 5 << 30), fs::metadata(&path).unwrap().len());
+    println!("-1: {} {}", linux::truncate(ended.as_bytes(), usize::MAX), fs::metadata(&path).unwrap().len());
+
+    let mut old = [0xffu8; 8];
+    // Signals 1, 9 (which nothing blocks), 10 and 64.
+    println!("set: {} {:?}", set_signal_mask(2, &[1, 3, 0, 0, 0, 0, 0, 128], Some(&mut old)), old);
+    println!("unblock 10: {}", set_signal_mask(1, &[0, 2, 0, 0, 0, 0, 0, 0], None));
+    println!("no such how: {}", set_signal_mask(3, &[0; 8], None));
+    println!("clear: {} {:?}", set_signal_mask(2, &[0; 8], Some(&mut old)), old);
+
+    let none = unsafe { std::slice::from_raw_parts(0 as *const u8, 0) };
+    for signal in [0u32, 9, 10, 64, 65] {
+        println!("signal {signal}: {} {}", unsafe { set_signal_action(signal, &[0; 32]) }, unsafe { set_signal_action(signal, none) });
+    }
+    println!("default: {:?}", writes_to_nobody(0, &[0; 8]));
+    println!("ignored: {:?}", writes_to_nobody(1, &[0; 8]));
+    println!("blocked: {:?}", writes_to_nobody(0, &[0, 16, 0, 0, 0, 0, 0, 0]));
+    0
+}
