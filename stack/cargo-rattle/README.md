@@ -131,6 +131,9 @@ itself.
 also through a link), then an unpacked package called `rattle-x86_64-linux` or `rattle-x86_64-windows`
 beside this script, in `~/.rattle`, in `~/Downloads` or in `~`. A zip that was unpacked twice
 (`rattle-x86_64-windows\rattle-x86_64-windows`) is found too. `$RATTLE_STD` names another `std/`.
+On ARM64 Linux both `rattle-aarch64-linux` and `rattle-x86_64-linux` can be there: `prove` and
+`status` take the second, whose proofs they are about, and all else the first. One that is named is
+taken as it is.
 The current folder and the folders above it are never searched, and neither is an empty or relative
 entry of `PATH` (on Windows the system's own search would take a `rattle.exe` from the current
 folder): whoever clones a project must not start a compiler that lies in it. If a package does lie

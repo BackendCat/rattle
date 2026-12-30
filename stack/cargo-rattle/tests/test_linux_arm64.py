@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_cargo_rattle import _cwd, cargo_rattle as m, run_cargo_rattle
+from test_prove import ProveBase
 
 
 @mock.patch.dict(os.environ, RATTLE_STD="")
@@ -57,6 +58,26 @@ class LinuxArm64Tests(unittest.TestCase):
                 self.assertFalse(any(v.endswith(".rti") for v in command))
             self.assertIn("nothing was proved", out + err)
 
+    def test_a_release_build_optimizes_the_whole_program_and_a_dev_build_does_not(self):
+        levels = []
+
+        def compile_program(job, command, *args, **kwargs):
+            levels.append([word for word in command if word in ("-O3", "--whole-program")])
+            Path(command[command.index("--output") + 1]).write_bytes(b"program")
+            return 0, "", ""
+
+        with tempfile.TemporaryDirectory() as tmp, _cwd(Path(tmp)):
+            package = Path(tmp) / "compiler"
+            (package / "library/std/src").mkdir(parents=True)
+            for name in ("rattle", "library/std/src/lib.rt"):
+                (package / name).write_bytes(b"")
+            run_cargo_rattle("new", "hello")
+            with _cwd(Path(tmp) / "hello"), mock.patch.object(m.Build, "run", compile_program):
+                for options in ((), ("--release",)):
+                    code, out, err = run_cargo_rattle("build", *options, "--compiler", str(package))
+                    self.assertEqual(code, 0, out + err)
+        self.assertEqual(levels, [[], ["-O3", "--whole-program"]])
+
     def test_a_package_with_no_arm_library_is_refused_in_a_clear_sentence(self):
         with tempfile.TemporaryDirectory() as tmp, _cwd(Path(tmp)):
             code, out, err = run_cargo_rattle("new", "hello")
@@ -90,9 +111,83 @@ class LinuxArm64Tests(unittest.TestCase):
                     self.assertNotEqual(code, 0)
                     self.assertIn(says, err)
 
+    def test_a_package_for_the_other_machine_does_not_hide_the_right_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            x86, arm = Path(tmp) / "x86", Path(tmp) / "arm"
+            for package, marker in ((x86, "std/std.rti"), (arm, "library/std/src/lib.rt")):
+                (package / marker).parent.mkdir(parents=True)
+                for name in ("rattle", marker):
+                    (package / name).write_bytes(b"")
+            with mock.patch.object(m, "active_toolchain", return_value=None), mock.patch.dict(os.environ, RATTLE_COMPILER=""):
+                for on_path, folders in ((None, [x86, arm]), (None, [arm, x86]), (x86, [arm]), (arm, [x86])):
+                    with self.subTest(on_path=on_path, folders=folders), \
+                            mock.patch.object(m, "which_on_path", return_value=on_path and on_path / "rattle"), \
+                            mock.patch.object(m, "_package_folders", return_value=folders):
+                        self.assertEqual(m.locate_compiler(None).exe.parent.name, "arm")
+                        self.assertEqual(m.locate_compiler(None, proves=True).exe.parent.name, "x86")
+                for only in (x86, arm):  # the wrong one is better than none: the refusal can say what it is
+                    with self.subTest(only=only), mock.patch.object(m, "which_on_path", return_value=None), \
+                            mock.patch.object(m, "_package_folders", return_value=[only]):
+                        for proves in (False, True):
+                            self.assertEqual(m.locate_compiler(None, proves=proves).exe.parent, only)
+
+    def test_what_needs_single_steps_says_so_and_a_program_beside_the_build_is_for_this_machine(self):
+        with tempfile.TemporaryDirectory() as tmp, _cwd(Path(tmp)):
+            package = Path(tmp) / "compiler"
+            (package / "library/std/src").mkdir(parents=True)
+            for name in ("rattle", "library/std/src/lib.rt"):
+                (package / name).write_bytes(b"")
+            command = m.app_command(package, {}, [], Path(tmp) / "one.rt", Path(tmp) / "one")
+            self.assertEqual(command[command.index("--target") + 1], "aarch64-linux")
+            run_cargo_rattle("new", "both", "--lib")
+            (Path(tmp) / "both" / "Cargo.toml").write_text('[package]\nname = "both"\nversion = "0.1.0"\n', encoding="utf-8")
+            with _cwd(Path(tmp) / "both"):
+                for command in ("build", "contracts", "try"):
+                    with self.subTest(command=command):
+                        code, out, err = run_cargo_rattle(command, "--compiler", str(package))
+                        self.assertNotEqual(code, 0)
+                        self.assertIn("is unavailable on ARM64 Linux", err)
+            x86 = Path(tmp) / "x86" / "std"
+            x86.mkdir(parents=True)
+            for name in ("core", "alloc", "std"):
+                (x86 / (name + ".rti")).write_bytes(b"")
+            status, _, said, _ = m._doctor_check_stdlib(m.Compiler(x86.parent / "rattle", x86))
+            self.assertEqual(status, "error")
+            self.assertIn("only `prove` takes that here", said)
+
     def test_doctor_rejects_a_proof_kit_beside_an_arm_compiler(self):
         with tempfile.TemporaryDirectory() as tmp:
             compiler = m.Compiler(Path(tmp) / "rattle", Path(tmp) / "library")
             self.assertEqual(m._doctor_check_prove_kit(compiler)[0], "warning")
             (Path(tmp) / "prove").mkdir()
             self.assertEqual(m._doctor_check_prove_kit(compiler)[0], "error")
+
+
+@mock.patch.object(m, "LINUX_MACHINE", "aarch64")
+class ProofsOnLinuxArm64(ProveBase):
+    """`prove` with a stand-in for the x86-64 compiler and its kit, and the machine's own package found before it."""
+
+    def setUp(self):
+        super().setUp()
+        arm = self.tmp / "arm"
+        (arm / "library/std/src").mkdir(parents=True)
+        for name in ("rattle", "library/std/src/lib.rt"):
+            (arm / name).write_bytes(b"")
+        self.enterContext(mock.patch.object(m, "_package_folders", return_value=[arm, self.compiler]))
+        self.app = self.package(self.work / "p", {"app": ("bin", ["std"], {})})
+
+    def test_prove_says_that_the_proof_is_about_the_x86_64_program(self):
+        note = "this proof is about the program for x86_64-linux, not the one that `build` makes here"
+        for machine, says in (("aarch64", True), ("x86_64", False)):
+            with self.subTest(machine=machine), mock.patch.object(m, "LINUX_MACHINE", machine):
+                code, out, err = self.prove(self.app)
+                self.assertEqual(code, 0, out + err)
+                self.assertEqual(note in err, says)
+
+    def test_what_reads_a_proof_takes_the_package_that_made_it(self):
+        for words, says in ((("prove",), "Proved `app`"), (("prove", "--check-kit"), "the proof kit in %s" % self.kit),
+                            (("status",), "app (program, 1 file): proved\n")):
+            with self.subTest(words=words):
+                code, out, err = self.run_in(self.app, *words)
+                self.assertEqual(code, 0, out + err)
+                self.assertIn(says, out + err)

@@ -6331,10 +6331,12 @@ def find_c_compiler():
     return None
 
 
-def locate_compiler(option):
+def locate_compiler(option, *, proves=False):
     """The Compiler to use: --compiler, +NAME, $RATTLE_COMPILER, the toolchain that
     rattle-toolchain.toml or `toolchain default` chooses, the `rattle` on PATH, then an unpacked
-    package (see _package_folders). None if there is none."""
+    package (see _package_folders). None if there is none. On ARM64 Linux an x86-64 package may lie
+    beside the machine's own. PROVES asks for that one, for `prove` and what reads its proofs, and
+    all else takes the machine's. If only the other one is there, that is the answer: the caller refuses it."""
     if option:
         return _named_compiler(option, "--compiler")
     if _plus_toolchain is None and os.environ.get("RATTLE_COMPILER"):
@@ -6343,15 +6345,14 @@ def locate_compiler(option):
     if active is not None:
         return _named_compiler(str(active[1]), "the toolchain %s (%s)" % (active[0], active[2]))
     on_path = which_on_path(compiler_names()[0])
-    if on_path:
-        found = _compiler_in(on_path.resolve().parent)  # a link into a package finds its std/
-        if found is not None:
-            return found
-    for folder in _package_folders():
+    on_path = [on_path.resolve().parent] if on_path else []  # a link into a package finds its std/
+    other = None
+    for folder in on_path + _package_folders():
         found = _compiler_in(folder)
-        if found is not None:
+        if found is not None and (not linux_arm64() or proves == (found.target == "x86_64-linux")):
             return found
-    return None
+        other = other or found
+    return other
 
 
 def _quote_argument(text):
@@ -6361,8 +6362,8 @@ def _quote_argument(text):
     return '"%s"' % text if IS_WINDOWS else "'%s'" % text.replace("'", "'\\''")
 
 
-def compiler_or_die(option):
-    found = locate_compiler(option)
+def compiler_or_die(option, *, proves=False):
+    found = locate_compiler(option, proves=proves)
     if found is None:
         near = compiler_nearby()
         if near is not None:
@@ -8487,7 +8488,7 @@ def _differs(recorded, now):
 def _tools_problem(record, option):
     """Why the compiler and proof kit at hand are not those that proved, or None."""
     try:
-        compiler = locate_compiler(option)
+        compiler = locate_compiler(option, proves=True)
     except SystemExit as e:
         return "the compiler that proved it cannot be found (%s)" % str(e.code).replace("cargo rattle: ", "", 1)
     if compiler is None:
@@ -9927,7 +9928,7 @@ class Prove:
         if no_proofs():  # first, so that no one is asked for a package or a compiler to no end
             die("`prove` is for Linux only: nothing models %s, so nothing there is proved" % ("Windows" if IS_WINDOWS else "macOS"))
         if linux_arm64():
-            found = locate_compiler(getattr(args, "compiler", None))
+            found = locate_compiler(getattr(args, "compiler", None), proves=True)
             if found is None or found.target != "x86_64-linux":
                 die("`prove` is for x86_64-linux only, the target that its theorems are about: on ARM64 Linux name an "
                     "x86-64 Linux package with --compiler, if this machine can run x86-64 programs")
@@ -9936,7 +9937,7 @@ class Prove:
         self.verbose = getattr(args, "verbose", False)
         _MANIFEST_READS.clear()
         self.project = load_project(args)
-        self.compiler = compiler_or_die(getattr(args, "compiler", None))
+        self.compiler = compiler_or_die(getattr(args, "compiler", None), proves=True)
         if getattr(args, "release", False):
             die("--release makes no difference to a proof; leave it out")
         say("Checking", "the proof kit of %s" % self.compiler.exe.parent, self.quiet)
@@ -12048,7 +12049,7 @@ def cmd_prove(args):
     if getattr(args, "check_kit", False):
         if step_limit is not None:
             die("--check-kit does not take --step-limit")
-        compiler = compiler_or_die(getattr(args, "compiler", None))
+        compiler = compiler_or_die(getattr(args, "compiler", None), proves=True)
         kit = Kit.load(compiler, sealed=False)
         say("Checked", "the proof kit in %s (%d files)" % (kit.folder, len(kit.data["files"])), False)
         return
