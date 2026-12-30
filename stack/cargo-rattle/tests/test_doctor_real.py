@@ -500,7 +500,7 @@ class RealStepTests(unittest.TestCase):
     def compiler(self, body):
         folder = self.tmp / "pkg"
         # _doctor_step starts another Python, which reads the host's actual package layout.
-        marker = folder / ("library/std/src/lib.rt" if sys.platform == "darwin" else "std/std.rti")
+        marker = folder / ("library/std/src/lib.rt" if cargo_rattle.source_library() else "std/std.rti")
         marker.parent.mkdir(parents=True)
         marker.write_text("", encoding="utf-8")
         exe = folder / "rattle"
