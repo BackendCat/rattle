@@ -2573,3 +2573,21 @@ fn canonical_ids_reuse_the_first_slot_for_the_same_key() {
     assert_eq!(calls.intern("read"), 0);
     assert_eq!(calls.len(), 2);
 }
+
+#[test]
+fn translated_fixup_byte_position_is_checked() {
+    let items = ItemMap::new(CompilationConfig::default());
+    let types = Types::new(&items);
+    let tmp = Interner::new();
+    let mut ct = CanonTypes::new();
+    let mut cc = CanonCallees::new();
+    let mut cs = CanonSyscalls::new();
+    let mut map = HashMap::new();
+    let mut b = CodeBuf::new();
+    b.emit(crate::arm64::NOP);
+    b.load_item_offset(0, ItemKey { kind: KIND_RUNTIME, id: RT_ENTER, extra: 0 }, 0);
+    let code = translate_code_buf(&b, &tmp, &types, &mut ct, &mut cc, &mut cs, &mut map).unwrap();
+    assert_eq!(code.fixups[0].byte_off, 4);
+    b.fixups[0].word_idx = 0x4000_0000;
+    assert!(translate_code_buf(&b, &tmp, &types, &mut ct, &mut cc, &mut cs, &mut map).is_err());
+}
