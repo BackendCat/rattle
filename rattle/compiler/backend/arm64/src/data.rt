@@ -73,7 +73,11 @@ pub const TOO_MANY_ITEMS: &str =
 pub const MAX_WITNESSES: usize = 4096;
 
 impl Interner {
-    pub fn new() -> Self {
+    pub fn new() -> Self
+        ensures witnesses { result.witnesses ≡ [] }
+        ensures callees { result.callees ≡ [] }
+        ensures tables { result.tables ≡ [] }
+    {
         Interner {
             callee_map: HashMap::new(),
             callees: Vec::new(),
@@ -312,6 +316,7 @@ pub fn encode_constant(
 ) -> Result<(), String>
     requires { Owns types.old ty }
     ensures learns { Learns types.old types.new λ _. ⊤ }
+    ensures witnesses { interner.new.witnesses ≡ interner.old.witnesses }
     ensures keys {
         OwnsAll types.old env.now → specs.OwnsKeys types.old interner.old
         → IfOk result λ _. specs.OwnsKeys types.new interner.new
@@ -383,6 +388,7 @@ fn encode_one<'a>(
     requires ty_owned { Owns types.old ty }
     requires pending_owned { Each (specs.OwnsTask types.old) pending.old }
     ensures learns { Learns types.old types.new λ _. ⊤ }
+    ensures witnesses { interner.new.witnesses ≡ interner.old.witnesses }
     ensures keys {
         OwnsAll types.old env.now → specs.OwnsKeys types.old interner.old
         → IfOk result λ _. specs.OwnsKeys types.new interner.new
@@ -561,6 +567,7 @@ pub fn encode_static(
     interner: &mut Interner,
 ) -> Result<EncodedData, String>
     ensures learns { Learns types.old types.new λ _. ⊤ }
+    ensures witnesses { interner.new.witnesses ≡ interner.old.witnesses }
     ensures keys {
         specs.OwnsKeys types.old interner.old → IfOk result λ _. specs.OwnsKeys types.new interner.new
     }
@@ -637,6 +644,7 @@ pub fn encode_table(
 ) -> Result<EncodedData, String>
     requires { Owns types.old target }
     ensures learns { Learns types.old types.new λ _. ⊤ }
+    ensures witnesses { interner.new.witnesses ≡ interner.old.witnesses }
     ensures keys {
         specs.OwnsKeys types.old interner.old → IfOk result λ _. specs.OwnsKeys types.new interner.new
     }

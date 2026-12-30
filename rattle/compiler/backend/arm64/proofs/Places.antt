@@ -5,6 +5,7 @@ from RattleGenerated.Prelude use ThisTarget, ⊤
 mod Places {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.arm64_macos.crate.needs {𝓁} as goal
 from Rattle.arm64_macos.crate.proofs.Adapters {𝓁} use keeps_all
+from Rattle.arm64_macos.crate.proofs.Keeping {𝓁} use chain, grown
 from Rattle.layout.specs.Interpreting use Owns, Learns
 from std.Logic use inl, inr
 from std.Path use refl, ◌≡◌
@@ -37,8 +38,35 @@ emit-impl-FnCtx-a-b-eval_place-view-requires known =
 pub emit-impl-FnCtx-a-b-eval_place-loop-proj-preserved :
     goal.emit-impl-FnCtx-a-b-eval_place-loop-proj-preserved-goal
 emit-impl-FnCtx-a-b-eval_place-loop-proj-preserved known =
+    let start = known.args.self.old in
+    let now = known.loop-proj.self in
+    let before = known.loop-proj.invariant.keeps in
     record {
-      keeps = grind_qf;
+      keeps = elim known.match-proj.branch [
+        | inl way ↦
+            let learns : Learns now.types.old way.borrow-layout.new (λ _. ⊤) = grind_qf only (way.layout.ensures.value) in
+            rw way.self-is (chain start now (record now { types = record now.types { old = way.borrow-layout.new } })
+              before (grown now way.borrow-layout.new learns))
+        | inr (inl way) ↦
+            let learns : Learns now.types.old way.borrow-layout-in-Element.new (λ _. ⊤) = grind_qf only (way.layout-in-Element.ensures.value) in
+            let wide = record now { types = record now.types { old = way.borrow-layout-in-Element.new } } in
+            let laid = chain start now wide before (grown now way.borrow-layout-in-Element.new learns) in
+            rw way.self-is (elim way.if-elem_sz-gt0.branch [
+              | inl more ↦ rw more.self-is (chain start wide more.borrow-load_word-then-elem_sz-gt0.new laid
+                  more.load_word-then-elem_sz-gt0.ensures.keeps)
+              | inr none_left ↦ rw none_left.self-is laid
+            ])
+        | inr (inr (inl way)) ↦
+            let learns : Learns now.types.old way.borrow-layout-in-Further.new (λ _. ⊤) = grind_qf only (way.layout-in-Further.ensures.value) in
+            let wide = record now { types = record now.types { old = way.borrow-layout-in-Further.new } } in
+            let laid = chain start now wide before (grown now way.borrow-layout-in-Further.new learns) in
+            rw way.self-is (elim way.if-cur_sz-gt0.branch [
+              | inl more ↦ rw more.self-is (chain start wide more.borrow-load_word-then-cur_sz-gt0.new laid
+                  more.load_word-then-cur_sz-gt0.ensures.keeps)
+              | inr none_left ↦ rw none_left.self-is laid
+            ])
+        | inr (inr (inr way)) ↦ rw way.self-is before
+      ];
       owned = elim known.match-proj.branch [
         | inl way ↦
             rw (way.self-is, way.cur_ty-is)

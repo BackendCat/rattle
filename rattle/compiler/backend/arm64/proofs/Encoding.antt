@@ -64,6 +64,7 @@ pub data-encode_constant-loop-pending-preserved :
 data-encode_constant-loop-pending-preserved known =
     record {
       learns = known.loop-pending.invariant.learns;
+      witnesses = known.loop-pending.invariant.witnesses;
       owns = rw known.pop.ensures.rest (each_prefix _ _ _ known.loop-pending.invariant.owns);
       keys = known.loop-pending.invariant.keys;
     }
@@ -159,6 +160,7 @@ data-encode_constant-loop-pending-preserved-2 known =
       | inl way ↦
           rw (way.types-is, way.pending-is) record {
             learns = grind_qf;
+            witnesses = rw way.interner-is (way.encode_one-in-Whole.ensures.witnesses ∙ was.witnesses);
             owns = way.encode_one-in-Whole.ensures.pending_owned;
             keys = λ env queue.
               let here = keeps_all known.args.types.old known.loop-pending.types was.learns env in
@@ -169,6 +171,7 @@ data-encode_constant-loop-pending-preserved-2 known =
           let fields = rw way.in-Fields.is at task in
           rw (way.types-is, way.pending-is) record {
             learns = was.learns;
+            witnesses = rw way.interner-is was.witnesses;
             keys = λ env queue. rw way.interner-is (was.keys env queue);
             owns = elim way.after-match-spec.branch [
               | inl taken ↦
@@ -194,6 +197,7 @@ data-encode_constant-loop-pending-preserved-2 known =
           let elem = rw way.in-Repeated.is at task in
           rw (way.types-is, way.pending-is) record {
             learns = was.learns;
+            witnesses = rw way.interner-is was.witnesses;
             keys = λ env queue. rw way.interner-is (was.keys env queue);
             owns = elim way.if-len-reloc_before.branch [
               | inl taken ↦ rw taken.pending-is rest
@@ -205,6 +209,7 @@ data-encode_constant-loop-pending-preserved-2 known =
           let elem = rw way.in-Copies.is at task in
           rw (way.types-is, way.pending-is) record {
             learns = was.learns;
+            witnesses = rw way.interner-is was.witnesses;
             keys = λ env queue. rw way.interner-is (was.keys env queue);
             owns = elim way.if-idx-count.branch [
               | inl taken ↦
@@ -227,6 +232,7 @@ data-encode_static-returns-clause-keys known queue =
 pub data-encode_table-loop-i-preserved : goal.data-encode_table-loop-i-preserved-goal
 data-encode_table-loop-i-preserved known = record {
   learns = grind_qf;
+  witnesses = grind_qf;
   keys = λ queue.
     let start = known.loop-i.invariant.keys queue in
     let methods : OwnsKeys known.if-i-mcount.types known.if-i-mcount.interner =

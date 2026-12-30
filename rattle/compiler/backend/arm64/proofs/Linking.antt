@@ -1,0 +1,368 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the program's worklist holds: each function, table and trait's list of tables uses known types.
+from RattleGenerated.Prelude use ThisTarget, ⊤
+mod Linking {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+use Rattle.arm64_macos.crate.needs {𝓁} as goal
+from Rattle.arm64_macos.crate.proofs.Encoding {𝓁} use keeps_keys
+from Rattle.arm64_macos.crate.proofs.Interner {𝓁} use found
+from Rattle.arm64_macos.specs use OwnsKeys
+from Rattle.arm64_macos.types use data-CalleeKey as Callee, data-Interner as Interner
+from Rattle.core.crate.impls {𝓁} use cmp-scalars-impl-PartialEq-for-u64-eq
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher
+from Rattle.core.specs.Traits.Cmp use IsEquivalence
+from Rattle.core.specs.Traits.Clone use same
+from Rattle.layout.specs.Interpreting use Known, Learns, Owns
+from Rattle.layout.specs.Lemmas.Lists use each_of_none, each_with_last
+from Rattle.layout.types use concrete-Concrete as Concrete
+from Rattle.std.specs.Collections.Hashed use Assigns, IsMap, IsSameMap, lookup
+from Rattle.std.specs.Lemmas.Distinct use present
+from RattleLanguage.Proofs.Usable.Lists use each_rest
+from RattleUsable.Conditions use Each
+from native.List use get_elem?
+from std.Bool use Bool
+from std.List use List, []
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use refl, sym, ◌≡◌
+
+-- ---- Maps from numbers
+
+pub number_keys : IsEquivalence cmp-scalars-impl-PartialEq-for-u64-eq
+number_keys = record { refl = grind_qf; symm = grind_qf; congr = grind_qf }
+
+-- A map can store its entries in another order after a change, so each is found by its key.
+mod _ {V : Type 0} (P : V → Type 0) {eq : ℕ → ℕ → Bool} (laws : IsEquivalence eq) {hash : ℕ → ℕ → Type 0} where
+  listed : {map : List (ℕ × V)} (index : ℕ) (row : ℕ × V) → IsMap eq hash map
+      → get_elem? map index ≡ some row
+      → lookup map (eq row.0) ≡ some row.1
+  listed index row valid at =
+      (present laws index row valid (λ x y equal. laws.congr row.0 x y equal) at
+        (laws.refl row.0)).0
+
+  pub each_assigned : (old new : List (ℕ × V)) (key : ℕ) (value : V)
+      → Assigns eq hash (eq key) (some value) old new
+      → Each (λ row. P row.1) old
+      → P value
+      → Each (λ row. P row.1) new
+  each_assigned old new key value step all holds row (index, at) =
+      let hit = listed index row step.is_map at in
+      let gave = step.lookups row.0 in
+      by_bool (eq key row.0)
+        (λ yes. let equal : row.1 ≡ value = grind_qf only (hit, gave, yes) in rw equal holds)
+        λ no. found P (eq row.0) old row.1 all (grind_qf only (hit, gave, no))
+
+  pub each_same : (old new : List (ℕ × V)) → IsSameMap eq hash old new
+      → Each (λ row. P row.1) old
+      → Each (λ row. P row.1) new
+  each_same old new step all row (index, at) =
+      let hit = listed index row step.is_map at in
+      found P (eq row.0) old row.1 all (grind_qf only (hit, step.lookups row.0))
+
+-- ---- The worklist
+
+abbrev pub Tables : Type 0
+Tables = List (ℕ × List Concrete)
+
+abbrev pub OwnsRows : Known → Tables → Type 0
+OwnsRows types rows = Each (λ row. Each (Owns types) row.1) rows
+
+pub rows_learn : (old new : Known) → Learns old new (λ _. ⊤) → (rows : Tables) → OwnsRows old rows → OwnsRows new rows
+rows_learn old new learns rows all row at ty listed = learns.owns ty (all row at ty listed)
+
+pub emit_program-loop-wi-init : goal.emit_program-loop-wi-init-goal
+emit_program-loop-wi-init known =
+    let types = known.new-types.result in
+    let empty : OwnsKeys types known.new-interner.result = record {
+      callees = rw known.new-interner.ensures.callees (each_of_none _);
+      tables = rw known.new-interner.ensures.tables (each_of_none _);
+    } in
+    let args : Each (Owns types) known.new.result = rw known.new.ensures.value (each_of_none _) in
+    let main = known.intern_callee-main_cid.ensures.keys types empty args in
+    let first = known.borrow-intern_callee.new in
+    let last = known.borrow-enqueue-13.new in
+    let callees : last.callees ≡ first.callees = grind_qf in
+    let tables : last.tables ≡ first.tables = grind_qf in
+    let witnesses : last.witnesses ≡ [] = grind_qf in
+    record {
+      keys = record { callees = rw callees main.callees; tables = rw tables main.tables };
+      witnesses = rw witnesses (each_of_none _);
+      tables = rw known.new-tables_of.ensures.value.0 (each_of_none _);
+    }
+
+pub emit_program-loop-trait_bits-preserved : goal.emit_program-loop-trait_bits-preserved-goal
+emit_program-loop-trait_bits-preserved known =
+    let types = known.loop-wi.types in
+    let was = known.loop-trait_bits.invariant in
+    let step = rw known.in-Some-next-6.is at known.next-then-wi-len.ensures.value.lower in
+    let left = rw step at was.left in
+    let row = left _ (0, refl) in
+    let copy : Each (Owns types) known.clone-then-wi-len.result =
+          rw (equal_clones _ _ known.clone-then-wi-len.ensures.value) row in
+    let stored = (known.insert-then-wi-len.ensures.value default_hasher).1 in
+    record {
+      witnesses = each_assigned (Each (Owns types)) number_keys _ _ _ _ stored was.witnesses copy;
+      left = each_rest _ _ _ left;
+    }
+
+pub emit_program-compile_function-buf-requires-clause-unnamed-1 :
+    goal.emit_program-compile_function-buf-requires-clause-unnamed-1-goal
+emit_program-compile_function-buf-requires-clause-unnamed-1 known =
+    let types = known.loop-wi.types in
+    let copied = known.cloned-callee.ensures.value in
+    let owned : Each (Owns types) known.in-Some-cloned.field-0.args =
+        elim known.get-then-kind-eq1.result as (λ answer. known.get-then-kind-eq1.result ≡ answer →
+            Each (Owns types) known.in-Some-cloned.field-0.args) [
+          | none ↦ λ missed. let never = rw missed at copied in absurd (cc only (never, known.in-Some-cloned.is))
+          | some callee ↦ λ hit.
+              let picked = rw hit at known.get-then-kind-eq1.ensures.value in
+              let at = rw known.deref-then-kind-eq1.ensures.value at picked.1 in
+              let clone = rw hit at copied in
+              let equal : known.in-Some-cloned.field-0 ≡ clone.0 = cc only (clone.1, known.in-Some-cloned.is) in
+              let args = clone.2.1 (same, equal_clones) in
+              rw (equal, args) (known.loop-wi.invariant.keys.callees _ (_, at))
+        ] refl in
+    rw known.deref-then-kind-eq1-2.ensures.value owned
+
+pub emit_program-encode_table-enc-requires : goal.emit_program-encode_table-enc-requires-goal
+emit_program-encode_table-enc-requires known =
+    let hit = rw known.in-Some-get-7.is at known.get-target.ensures.value in
+    let at = rw known.deref-then-kind-eq3.ensures.value at hit.1 in
+    known.loop-wi.invariant.keys.tables _ (_, at)
+
+pub emit_program-loop-wi-preserved-2 : goal.emit_program-loop-wi-preserved-2-goal
+emit_program-loop-wi-preserved-2 known =
+    let old = known.loop-wi.types in
+    let new = known.borrow-emit_export_trampoline.new in
+    let was = known.loop-wi.invariant in
+    let learns = known.emit_export_trampoline-buf.ensures.learns in
+    let args : Each (Owns old) known.new-then-matches.result = rw known.new-then-matches.ensures.value (each_of_none _) in
+    let keys = known.intern_callee-id-then-matches.ensures.keys old was.keys args in
+    let first = known.borrow-intern_callee-then-matches.new in
+    let here = keeps_keys old new learns first keys in
+    let callees : known.if-not-is_linux.interner-callees ≡ first.callees =
+        elim known.if-not-is_linux.branch [ inl way ↦ grind_qf | inr way ↦ grind_qf ] in
+    let tables : known.if-not-is_linux.interner-tables ≡ first.tables =
+        elim known.if-not-is_linux.branch [ inl way ↦ grind_qf | inr way ↦ grind_qf ] in
+    let witnesses : known.if-not-is_linux.interner-witnesses ≡ known.if-wi-len.interner-witnesses =
+        elim known.if-not-is_linux.branch [ inl way ↦ grind_qf | inr way ↦ grind_qf ] in
+    let had : OwnsRows old known.if-wi-len.interner-witnesses =
+        elim known.if-wi-len.branch [
+          | inl way ↦ rw way.interner-witnesses-is way.loop-trait_bits.invariant.witnesses
+          | inr way ↦ rw way.interner-witnesses-is was.witnesses
+        ] in
+    record {
+      keys = record { callees = rw callees here.callees; tables = rw tables here.tables };
+      witnesses = rw witnesses (rows_learn old new learns _ had);
+      tables = rows_learn old new learns _ was.tables;
+    }
+
+abbrev Held : Known → List Callee → List Concrete → (witnesses traits : Tables) → Type 0
+Held types callees tables witnesses traits = record {
+  callees : Each (λ c. Each (Owns types) c.args) callees;
+  tables : Each (Owns types) tables;
+  witnesses : OwnsRows types witnesses;
+  traits : OwnsRows types traits;
+}
+
+still_held : (old new : Known) → Learns old new (λ _. ⊤)
+    → (callees : List Callee) (tables : List Concrete) (witnesses traits : Tables)
+    → Held old callees tables witnesses traits
+    → Held new callees tables witnesses traits
+still_held old new learns callees tables witnesses traits held = record {
+  callees = λ callee at ty in_args. learns.owns ty (held.callees callee at ty in_args);
+  tables = λ ty at. learns.owns ty (held.tables ty at);
+  witnesses = rows_learn old new learns witnesses held.witnesses;
+  traits = rows_learn old new learns traits held.traits;
+}
+
+-- A table joins the list of its trait, which starts empty.
+pub joined : (types : Known) (traits : Tables) → OwnsRows types traits → (had : Option (List Concrete)) (test : ℕ → Bool)
+    → lookup traits test ≡ had
+    → (start : List Concrete)
+    → ((list : List Concrete) → lookup traits test ≡ some list → start ≡ list)
+    → (lookup traits test ≡ none → start ≡ [])
+    → Each (Owns types) start
+joined types traits all none test is start _ absent = rw (absent is) (each_of_none _)
+joined types traits all (some list) test is start present _ =
+    rw (present list is) (found (Each (Owns types)) test traits list all (sym is))
+
+-- Each kind of item adds to the worklist in its own way, or leaves it as it was.
+pub emit_program-loop-wi-preserved-4 : goal.emit_program-loop-wi-preserved-4-goal
+emit_program-loop-wi-preserved-4 known =
+    let old = known.loop-wi.types in
+    let was = known.loop-wi.invariant in
+    let callees = known.loop-wi.interner.callees in
+    let tables = known.loop-wi.interner.tables in
+    let witnesses = known.if-wi-len.interner-witnesses in
+    let traits = known.loop-wi.tables_of in
+    let start : Held old callees tables witnesses traits = record {
+      callees = was.keys.callees;
+      tables = was.keys.tables;
+      witnesses = elim known.if-wi-len.branch [
+        | inl way ↦ rw way.interner-witnesses-is way.loop-trait_bits.invariant.witnesses
+        | inr way ↦ rw way.interner-witnesses-is was.witnesses
+      ];
+      traits = was.tables;
+    } in
+    let end = known.if-kind-eq1 in
+    let held : Held end.types end.interner-callees end.interner-tables end.interner-witnesses end.tables_of =
+        elim end.branch [
+          | inl code ↦
+              let new = code.borrow-compile_function.new in
+              let compiled = code.compile_function-buf.ensures in
+              let keys = compiled.keys was.keys in
+              let later = still_held old new compiled.learns _ _ _ _ start in
+              rw (code.types-is, code.interner-callees-is, code.interner-tables-is, code.interner-witnesses-is, code.tables_of-is)
+                record {
+                  callees = keys.callees;
+                  tables = keys.tables;
+                  witnesses = rw compiled.same later.witnesses;
+                  traits = later.traits;
+                }
+          | inr more ↦
+              rw (more.types-is, more.interner-callees-is, more.interner-tables-is, more.interner-witnesses-is, more.tables_of-is)
+              (elim more.if-kind-eq2.branch [
+                | inl way ↦
+                    rw (way.types-is, way.interner-callees-is, way.interner-tables-is, way.interner-witnesses-is, way.tables_of-is) start
+                | inr more ↦
+                    rw (more.types-is, more.interner-callees-is, more.interner-tables-is, more.interner-witnesses-is, more.tables_of-is)
+                    (elim more.if-kind-eq3.branch [
+                      | inl way ↦
+                          let new = way.borrow-encode_table.new in
+                          let encoded = way.encode_table-enc.ensures in
+                          let keys = rw way.in_ok-enc.is at (encoded.keys was.keys) in
+                          let later = still_held old new encoded.learns _ _ _ _ start in
+                          rw (way.types-is, way.interner-callees-is, way.interner-tables-is, way.interner-witnesses-is, way.tables_of-is)
+                            record {
+                              callees = keys.callees;
+                              tables = keys.tables;
+                              witnesses = rw encoded.witnesses later.witnesses;
+                              traits = elim way.after-match-trait_of.branch [
+                                | inl added ↦
+                                    let key = added.in-Some-trait_of.field-0 in
+                                    let entry = added.entry.ensures in
+                                    let same_map = entry.same default_hasher in
+                                    let before : OwnsRows new added.entry.result.map.old =
+                                        each_same (Each (Owns new)) number_keys _ _ same_map later.traits in
+                                    let (gives, made) = added.or_insert_with.ensures.value default_hasher key entry.is_for in
+                                    let first : Each (Owns new) added.or_insert_with.result.old =
+                                        joined new _ before _ _ refl _ gives.if_present (λ absent. (made absent).lower) in
+                                    let last : Each (Owns new) added.or_insert_with.result.new =
+                                        rw added.push-in-Some-3.ensures.value (each_with_last _ _ _ first encoded.owned) in
+                                    rw (added.tables_of-is, entry.writes_back)
+                                      (each_assigned (Each (Owns new)) number_keys _ _ _ _ gives.assigns before last)
+                                | inr other ↦ rw other.tables_of-is later.traits
+                              ];
+                            }
+                      | inr more ↦
+                          rw (more.types-is, more.interner-callees-is, more.interner-tables-is, more.interner-witnesses-is, more.tables_of-is)
+                          (elim more.if-kind-eq4.branch [
+                            | inl way ↦
+                                rw (way.types-is, way.interner-callees-is, way.interner-tables-is, way.interner-witnesses-is)
+                                (elim way.after-match-decl-then-kind-eq4.branch [
+                                  | inl static ↦
+                                      let new = static.borrow-encode_static.new in
+                                      let encoded = static.encode_static-enc.ensures in
+                                      let keys = rw static.in_ok-enc-2.is at (encoded.keys was.keys) in
+                                      let later = still_held old new encoded.learns _ _ _ _ start in
+                                      rw (static.types-is, static.interner-callees-is, static.interner-tables-is, static.interner-witnesses-is)
+                                        record {
+                                          callees = keys.callees;
+                                          tables = keys.tables;
+                                          witnesses = rw encoded.witnesses later.witnesses;
+                                          traits = later.traits;
+                                        }
+                                  | inr other ↦
+                                      rw (other.types-is, other.interner-callees-is, other.interner-tables-is, other.interner-witnesses-is) start
+                                ])
+                            | inr more ↦
+                                rw (more.types-is, more.interner-callees-is, more.interner-tables-is, more.interner-witnesses-is)
+                                (elim more.if-kind-eq5.branch [
+                                  | inl way ↦
+                                      let learns : Learns old way.after-match-decl-then-kind-eq5.types (λ _. ⊤) =
+                                          elim way.after-match-decl-then-kind-eq5.branch [ inl local ↦ grind_qf | inr other ↦ grind_qf ] in
+                                      rw (way.types-is, way.interner-callees-is, way.interner-tables-is, way.interner-witnesses-is)
+                                        (still_held old _ learns _ _ _ _ start)
+                                  | inr more ↦
+                                      rw (more.types-is, more.interner-callees-is, more.interner-tables-is, more.interner-witnesses-is)
+                                      (elim more.if-kind-eq6.branch [
+                                        | inl stubs ↦
+                                            -- Of the runtime's stubs, only the one that ends a thread adds a function.
+                                            rw (stubs.types-is, stubs.interner-callees-is, stubs.interner-tables-is, stubs.interner-witnesses-is)
+                                              (elim stubs.if-id-eq1.branch [
+                                              | inl stub ↦ rw (stub.interner-callees-is, stub.interner-tables-is, stub.interner-witnesses-is) start
+                                              | inr next ↦ rw (next.interner-callees-is, next.interner-tables-is, next.interner-witnesses-is) (elim next.if-id-eq2.branch [
+                                              | inl stub ↦ rw (stub.interner-callees-is, stub.interner-tables-is, stub.interner-witnesses-is) start
+                                              | inr next ↦ rw (next.interner-callees-is, next.interner-tables-is, next.interner-witnesses-is) (elim next.if-id-eq3.branch [
+                                              | inl stub ↦ rw (stub.interner-callees-is, stub.interner-tables-is, stub.interner-witnesses-is) start
+                                              | inr next ↦ rw (next.interner-callees-is, next.interner-tables-is, next.interner-witnesses-is) (elim next.if-id-eq17.branch [
+                                              | inl stub ↦ rw (stub.interner-callees-is, stub.interner-tables-is, stub.interner-witnesses-is) start
+                                              | inr next ↦ rw (next.interner-callees-is, next.interner-tables-is, next.interner-witnesses-is) (elim next.if-id-eq4.branch [
+                                              | inl stub ↦ rw (stub.interner-callees-is, stub.interner-tables-is, stub.interner-witnesses-is) start
+                                              | inr next ↦ rw (next.interner-callees-is, next.interner-tables-is, next.interner-witnesses-is) (elim next.if-id-eq5.branch [
+                                              | inl stub ↦ rw (stub.interner-callees-is, stub.interner-tables-is, stub.interner-witnesses-is) start
+                                              | inr next ↦ rw (next.interner-callees-is, next.interner-tables-is, next.interner-witnesses-is) (elim next.if-id-eq6.branch [
+                                              | inl stub ↦ rw (stub.interner-callees-is, stub.interner-tables-is, stub.interner-witnesses-is) start
+                                              | inr next ↦ rw (next.interner-callees-is, next.interner-tables-is, next.interner-witnesses-is) (elim next.if-id-eq7.branch [
+                                              | inl stub ↦ rw (stub.interner-callees-is, stub.interner-tables-is, stub.interner-witnesses-is) start
+                                              | inr next ↦ rw (next.interner-callees-is, next.interner-tables-is, next.interner-witnesses-is) (elim next.if-id-eq8.branch [
+                                              | inl stub ↦ rw (stub.interner-callees-is, stub.interner-tables-is, stub.interner-witnesses-is) start
+                                              | inr next ↦ rw (next.interner-callees-is, next.interner-tables-is, next.interner-witnesses-is) (elim next.if-id-eq9.branch [
+                                              | inl stub ↦ rw (stub.interner-callees-is, stub.interner-tables-is, stub.interner-witnesses-is) start
+                                              | inr next ↦ rw (next.interner-callees-is, next.interner-tables-is, next.interner-witnesses-is) (elim next.if-id-eq10.branch [
+                                              | inl stub ↦ rw (stub.interner-callees-is, stub.interner-tables-is, stub.interner-witnesses-is) start
+                                              | inr next ↦ rw (next.interner-callees-is, next.interner-tables-is, next.interner-witnesses-is) (elim next.if-id-eq11.branch [
+                                              | inl stub ↦ rw (stub.interner-callees-is, stub.interner-tables-is, stub.interner-witnesses-is) start
+                                              | inr next ↦ rw (next.interner-callees-is, next.interner-tables-is, next.interner-witnesses-is) (elim next.if-id-eq12.branch [
+                                              | inl stub ↦ rw (stub.interner-callees-is, stub.interner-tables-is, stub.interner-witnesses-is) start
+                                              | inr next ↦ rw (next.interner-callees-is, next.interner-tables-is, next.interner-witnesses-is) (elim next.if-id-eq13.branch [
+                                              | inl stub ↦ rw (stub.interner-callees-is, stub.interner-tables-is, stub.interner-witnesses-is) start
+                                              | inr next ↦ rw (next.interner-callees-is, next.interner-tables-is, next.interner-witnesses-is) (elim next.if-id-eq14.branch [
+                                              | inl ends ↦ rw (ends.interner-callees-is, ends.interner-tables-is, ends.interner-witnesses-is) (elim ends.after-try-thread_end_callee.branch [
+                                                  | inl adds ↦
+                                                      let args : Each (Owns old) adds.new-in-Some.result = rw adds.new-in-Some.ensures.value (each_of_none _) in
+                                                      let keys = adds.intern_callee-id.ensures.keys old was.keys args in
+                                                      rw (adds.interner-callees-is, adds.interner-tables-is, adds.interner-witnesses-is) record {
+                                                        callees = keys.callees;
+                                                        tables = keys.tables;
+                                                        witnesses = rw adds.intern_callee-id.ensures.witnesses start.witnesses;
+                                                        traits = start.traits;
+                                                      }
+                                                  | inr keeps ↦ rw (keeps.interner-callees-is, keeps.interner-tables-is, keeps.interner-witnesses-is) start
+                                                ])
+                                              | inr other ↦ rw (other.interner-callees-is, other.interner-tables-is, other.interner-witnesses-is) start
+                                            ])
+                                            ])
+                                            ])
+                                            ])
+                                            ])
+                                            ])
+                                            ])
+                                            ])
+                                            ])
+                                            ])
+                                            ])
+                                            ])
+                                            ])
+                                            ])
+                                            ])
+                                        | inr more ↦
+                                            let learns : Learns old more.if-kind-eq7.types (λ _. ⊤) = grind_qf only (more) in
+                                            rw (more.types-is, more.interner-callees-is, more.interner-tables-is, more.interner-witnesses-is)
+                                              (still_held old _ learns _ _ _ _ start)
+                                      ])
+                                ])
+                          ])
+                    ])
+              ])
+        ] in
+    record {
+      keys = record { callees = held.callees; tables = held.tables };
+      witnesses = held.witnesses;
+      tables = held.traits;
+    }

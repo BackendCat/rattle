@@ -6,11 +6,14 @@ mod Placing {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.arm64_macos.crate.needs {𝓁} as goal
 from RattleLanguage.Proofs.Usable.Lists use each_cons, each_rest
 from Rattle.arm64_macos.crate.proofs.Adapters {𝓁} use keeps_all
+from Rattle.arm64_macos.crate.proofs.Encoding {𝓁} use keeps_keys
+from Rattle.arm64_macos.specs use Advanced, OwnsKeys
+from Rattle.arm64_macos.types use data-Interner as Interner, emit-FnCtx as Context
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
-from Rattle.layout.specs.Interpreting use Owns, Learns
+from Rattle.layout.specs.Interpreting use Known, Owns, Learns
 from RattleUsable.Conditions use Each
 from std.Logic use inl, inr
-from std.Path use refl
+from std.Path use refl, ◌≡◌
 
 pub emit-place_homes-loop-home-preserved : goal.emit-place_homes-loop-home-preserved-goal
 emit-place_homes-loop-home-preserved known types all =
@@ -78,6 +81,127 @@ emit-function_code-returns-clause-learns known =
       | inr (inr (inr (inr (inl way)))) ↦ grind_qf only (before, way, known.end-ctx-types)
       | inr (inr (inr (inr (inr way)))) ↦ grind_qf only (before, way, known.end-ctx-types)
     ]
+
+-- The keys a context holds, and the values it hands back when it ends.
+abbrev Holds : Known → Interner → Context → Type 0
+Holds types interner now = record {
+  keys : OwnsKeys now.types.old now.interner.old;
+  end : now.types.new ≡ types;
+  last : now.interner.new ≡ interner;
+}
+
+handed_back : (types : Known) (interner : Interner) (now : Context) → Holds types interner now
+    → now.types.new ≡ now.types.old → now.interner.new ≡ now.interner.old → OwnsKeys types interner
+handed_back types interner now held end last =
+    let types_are : types ≡ now.types.old = grind_qf only (held.end, end) in
+    let interner_is : interner ≡ now.interner.old = grind_qf only (held.last, last) in
+    rw types_are (rw interner_is held.keys)
+
+through_body : (types : Known) (interner : Interner) (entry now : Context) → Holds types interner entry
+    → Advanced entry now → Holds types interner now
+through_body types interner entry now held body = record {
+  keys = body.keys held.keys;
+  end = grind_qf only (held.end, body.end);
+  last = grind_qf only (held.last, body.last);
+}
+
+-- The body starts with the keys that measuring it, and perhaps finding its future, left.
+pub emit-function_code-returns-2-clause-keys : goal.emit-function_code-returns-2-clause-keys-goal
+emit-function_code-returns-2-clause-keys known queue =
+    let before : Learns known.args.types.old known.borrow-measure_body-3.new (λ _. ⊤) =
+          grind_qf only (known.loop-vty.invariant, known.measure_body.ensures) in
+    let first = keeps_keys _ _ before known.args.interner.old queue in
+    let types = known.args.types.new in
+    let interner = known.args.interner.new in
+    let entered : Holds types interner known.after-match-entry.ctx =
+          elim known.after-match-entry.branch [
+            | inl way ↦ rw way.ctx-is record {
+                keys = way.eval_place.ensures.keeps.keys first;
+                end = way.eval_place.ensures.keeps.end;
+                last = way.eval_place.ensures.keeps.last;
+              }
+            | inr way ↦ rw way.ctx-is record { keys = first; end = refl; last = refl; }
+          ] in
+    let now = known.borrow-emit_body.new in
+    let held = through_body types interner known.after-match-entry.ctx now entered known.emit_body.ensures.advanced in
+    handed_back types interner now held known.end-ctx-types known.end-ctx-interner
+
+pub emit-function_code-returns-clause-keys : goal.emit-function_code-returns-clause-keys-goal
+emit-function_code-returns-clause-keys known queue =
+    let before : Learns known.args.types.old known.borrow-measure_body-3.new (λ _. ⊤) =
+          grind_qf only (known.loop-vty.invariant, known.measure_body.ensures) in
+    let first = keeps_keys _ _ before known.args.interner.old queue in
+    let types = known.args.types.new in
+    let interner = known.args.interner.new in
+    let held : Holds types interner known.after-try-env-2.ctx =
+          elim known.after-try-env-2.branch [
+            | inl way ↦ rw way.ctx-is record {
+                keys = way.eval_place.ensures.keeps.keys first;
+                end = way.eval_place.ensures.keeps.end;
+                last = way.eval_place.ensures.keeps.last;
+              }
+            | inr (inl body) ↦
+                let entered : Holds types interner body.after-match-entry.ctx =
+                      elim body.after-match-entry.branch [
+                        | inl way ↦ rw way.ctx-is record {
+                            keys = way.eval_place.ensures.keeps.keys first;
+                            end = way.eval_place.ensures.keeps.end;
+                            last = way.eval_place.ensures.keeps.last;
+                          }
+                        | inr way ↦ rw way.ctx-is record { keys = first; end = refl; last = refl; }
+                      ] in
+                rw body.ctx-is (through_body types interner body.after-match-entry.ctx body.borrow-emit_body.new
+                  entered body.emit_body.ensures.advanced)
+            | inr (inr (inl body)) ↦
+                let entered : Holds types interner body.after-match-entry.ctx =
+                      elim body.after-match-entry.branch [
+                        | inl way ↦ rw way.ctx-is record {
+                            keys = way.eval_place.ensures.keeps.keys first;
+                            end = way.eval_place.ensures.keeps.end;
+                            last = way.eval_place.ensures.keeps.last;
+                          }
+                        | inr way ↦ rw way.ctx-is record { keys = first; end = refl; last = refl; }
+                      ] in
+                rw body.ctx-is (through_body types interner body.after-match-entry.ctx body.borrow-emit_body.new
+                  entered body.emit_body.ensures.advanced)
+            | inr (inr (inr (inl body))) ↦
+                let entered : Holds types interner body.after-match-entry.ctx =
+                      elim body.after-match-entry.branch [
+                        | inl way ↦ rw way.ctx-is record {
+                            keys = way.eval_place.ensures.keeps.keys first;
+                            end = way.eval_place.ensures.keeps.end;
+                            last = way.eval_place.ensures.keeps.last;
+                          }
+                        | inr way ↦ rw way.ctx-is record { keys = first; end = refl; last = refl; }
+                      ] in
+                rw body.ctx-is (through_body types interner body.after-match-entry.ctx body.borrow-emit_body.new
+                  entered body.emit_body.ensures.advanced)
+            | inr (inr (inr (inr (inl body)))) ↦
+                let entered : Holds types interner body.after-match-entry.ctx =
+                      elim body.after-match-entry.branch [
+                        | inl way ↦ rw way.ctx-is record {
+                            keys = way.eval_place.ensures.keeps.keys first;
+                            end = way.eval_place.ensures.keeps.end;
+                            last = way.eval_place.ensures.keeps.last;
+                          }
+                        | inr way ↦ rw way.ctx-is record { keys = first; end = refl; last = refl; }
+                      ] in
+                rw body.ctx-is (through_body types interner body.after-match-entry.ctx body.borrow-emit_body.new
+                  entered body.emit_body.ensures.advanced)
+            | inr (inr (inr (inr (inr body)))) ↦
+                let entered : Holds types interner body.after-match-entry.ctx =
+                      elim body.after-match-entry.branch [
+                        | inl way ↦ rw way.ctx-is record {
+                            keys = way.eval_place.ensures.keeps.keys first;
+                            end = way.eval_place.ensures.keeps.end;
+                            last = way.eval_place.ensures.keeps.last;
+                          }
+                        | inr way ↦ rw way.ctx-is record { keys = first; end = refl; last = refl; }
+                      ] in
+                rw body.ctx-is (through_body types interner body.after-match-entry.ctx body.borrow-emit_body.new
+                  entered body.emit_body.ensures.advanced)
+          ] in
+    handed_back types interner known.after-try-env-2.ctx held known.end-ctx-types known.end-ctx-interner
 
 pub emit-function_code-emit_body-requires-clause-ready :
     goal.emit-function_code-emit_body-requires-clause-ready-goal

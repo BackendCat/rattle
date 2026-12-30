@@ -1,0 +1,516 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget, ⊤
+mod Keeping {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.arm64_macos.crate.needs {𝓁} as goal
+from Rattle.arm64_macos.crate.proofs.Encoding {𝓁} use keeps_keys
+from Rattle.arm64_macos.crate.proofs.Intrinsic {𝓁} use kept_ready
+from Rattle.arm64_macos.specs use Advanced, Keeps, OwnsKeys
+from Rattle.arm64_macos.types use data-Interner as Interner, emit-FnCtx as Context
+from Rattle.layout.specs.Lemmas.Lists use each_with_last
+from Rattle.layout.specs.Interpreting use Known, Learns, Owns
+from RattleUsable.Conditions use Each
+from std.List use ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+pub unchanged : (now : Context) → Keeps now now
+unchanged now = record {
+  learns = grind_qf;
+  end = refl;
+  env = refl;
+  homes = refl;
+  result = refl;
+  tables = refl;
+  last = refl;
+  keys = λ queue. queue;
+}
+
+-- Each call starts from the context that the one before it left.
+pub chain : (first middle final : Context) → Keeps first middle → Keeps middle final → Keeps first final
+chain first middle final before after = record {
+  learns = grind_qf only (before.learns, after.learns);
+  end = after.end ∙ before.end;
+  env = after.env ∙ before.env;
+  homes = after.homes ∙ before.homes;
+  result = after.result ∙ before.result;
+  tables = after.tables ∙ before.tables;
+  last = after.last ∙ before.last;
+  keys = λ queue. after.keys (before.keys queue);
+}
+
+-- A layout only adds types.
+pub grown : (now : Context) (types : Known) → Learns now.types.old types (λ _. ⊤)
+    → Keeps now (record now { types = record now.types { old = types } })
+grown now types learns = record {
+  learns = learns;
+  end = refl;
+  env = refl;
+  homes = refl;
+  result = refl;
+  tables = refl;
+  last = refl;
+  keys = keeps_keys now.types.old types learns now.interner.old;
+}
+
+-- Queueing something changes only the interner.
+pub queued : (now : Context) (interner : Interner)
+    → interner.witnesses ≡ now.interner.old.witnesses
+    → (OwnsKeys now.types.old now.interner.old → OwnsKeys now.types.old interner)
+    → Keeps now (record now { interner = record now.interner { old = interner } })
+queued now interner tables keys = record {
+  learns = (unchanged now).learns;
+  end = refl;
+  env = refl;
+  homes = refl;
+  result = refl;
+  tables = tables;
+  last = refl;
+  keys = keys;
+}
+
+pub then_queued : (first now : Context) (interner : Interner) → Keeps first now
+    → interner.witnesses ≡ now.interner.old.witnesses
+    → (OwnsKeys now.types.old now.interner.old → OwnsKeys now.types.old interner)
+    → Keeps first (record now { interner = record now.interner { old = interner } })
+then_queued first now interner before tables keys =
+    chain first now (record now { interner = record now.interner { old = interner } })
+      before (queued now interner tables keys)
+
+pub then_grown : (first now : Context) (types : Known) → Keeps first now
+    → Learns now.types.old types (λ _. ⊤)
+    → Keeps first (record now { types = record now.types { old = types } })
+then_grown first now types before learns =
+    chain first now (record now { types = record now.types { old = types } }) before (grown now types learns)
+
+pub advance : (first middle final : Context) → Advanced first middle → Keeps middle final → Advanced first final
+advance first middle final before after = record {
+  learns = grind_qf only (before.learns, after.learns);
+  end = after.end ∙ before.end;
+  tables = after.tables ∙ before.tables;
+  last = after.last ∙ before.last;
+  keys = λ queue. after.keys (before.keys queue);
+  ready = kept_ready middle final after before.ready;
+}
+
+pub emit-impl-FnCtx-a-b-unless_table-returns-clause-keeps :
+    goal.emit-impl-FnCtx-a-b-unless_table-returns-clause-keeps-goal
+emit-impl-FnCtx-a-b-unless_table-returns-clause-keeps known =
+    let now = known.args.self.old in
+    rw known.end-self (queued now known.borrow-intern_table.new known.intern_table.ensures.witnesses
+      (λ queue. known.intern_table.ensures.keys now.types.old queue known.requires.witness_owned))
+
+pub emit-impl-FnCtx-a-b-load_generic_table-returns-clause-keeps :
+    goal.emit-impl-FnCtx-a-b-load_generic_table-returns-clause-keeps-goal
+emit-impl-FnCtx-a-b-load_generic_table-returns-clause-keeps known =
+    let now = known.args.self.old in
+    elim known.match-arg.branch [
+      | inl way ↦
+          let looked = way.lookup.ensures.known _ known.requires.env_owned in
+          let owned : Owns now.types.old way.in_ok-c.field-0 =
+                grind_qf only (looked, way.map_err-c.ensures.value, way.in_ok-c.is) in
+          rw way.end-self (queued now way.borrow-intern_table.new way.intern_table-tid.ensures.witnesses
+            (λ queue. way.intern_table-tid.ensures.keys now.types.old queue owned))
+      | inr (inl way) ↦ way.load_word.ensures.keeps
+      | inr (inr way) ↦ rw way.end-self way.load_word-in-TablePart.ensures.keeps
+    ]
+
+pub emit-impl-FnCtx-a-b-resolve_callee-returns-clause-keeps :
+    goal.emit-impl-FnCtx-a-b-resolve_callee-returns-clause-keeps-goal
+emit-impl-FnCtx-a-b-resolve_callee-returns-clause-keeps known =
+    let now = known.args.self.old in
+    elim known.match-fref.branch [
+      | inl way ↦ rw way.end-self (queued now way.borrow-intern_callee.new way.intern_callee-cid.ensures.witnesses
+          (λ queue. way.intern_callee-cid.ensures.keys now.types.old queue way.loop-ga.invariant))
+      | inr (inl way) ↦ elim way.after-match-witness_arg.branch [
+          | inl method ↦
+              let after = method.borrow-method_of.new in
+              let args = rw method.in_ok-fn_id.is at method.method_of-fn_id.ensures.owned in
+              rw method.end-self (then_queued now after method.borrow-intern_callee-in-Known.new method.method_of-fn_id.ensures.keeps
+                  method.intern_callee-cid-in-Known.ensures.witnesses
+                  (λ queue. method.intern_callee-cid-in-Known.ensures.keys after.types.old queue args))
+          | inr rest ↦ grind_qf only (rest)
+        ]
+      | inr (inr rest) ↦ grind_qf only (rest)
+    ]
+
+pub emit-impl-FnCtx-a-b-call_generic_method-unless_table-requires-clause-witness_owned :
+    goal.emit-impl-FnCtx-a-b-call_generic_method-unless_table-requires-clause-witness_owned-goal
+emit-impl-FnCtx-a-b-call_generic_method-unless_table-requires-clause-witness_owned known =
+    let step : known.loop-witness.witness-iterator ≡ known.in-Some.field-0 ∷ known.borrow-next.new =
+          rw known.in-Some.is at known.next.ensures.value.lower in
+    let owned = rw step at known.loop-witness.invariant.remaining in
+    owned _ (0, refl)
+
+pub emit-impl-FnCtx-a-b-eval_function_pointer-unless_table-requires-clause-witness_owned :
+    goal.emit-impl-FnCtx-a-b-eval_function_pointer-unless_table-requires-clause-witness_owned-goal
+emit-impl-FnCtx-a-b-eval_function_pointer-unless_table-requires-clause-witness_owned known =
+    let step : known.loop-witness.witness-iterator ≡ known.in-Some-next.field-0 ∷ known.borrow-next-in-Method.new =
+          rw known.in-Some-next.is at known.next-in-Method.ensures.value.lower in
+    let owned = rw step at known.loop-witness.invariant.remaining in
+    owned _ (0, refl)
+
+pub emit-impl-FnCtx-a-b-call_generic_method-returns-in_err-end_arm-clause-keeps :
+    goal.emit-impl-FnCtx-a-b-call_generic_method-returns-in_err-end_arm-clause-keeps-goal
+emit-impl-FnCtx-a-b-call_generic_method-returns-in_err-end_arm-clause-keeps known =
+    let now = known.loop-witness.self in
+    let held = known.borrow-unless_table.new in
+    let after = known.borrow-method_of.new in
+    let queue = known.match-method_of.self-interner in
+    let arm = record after { interner = record after.interner { old = queue } } in
+    let kept : Keeps after arm = elim known.match-method_of.branch [
+      | inl way ↦
+          let args = rw way.in-Ok.is at known.method_of.ensures.owned in
+          rw way.self-interner-is (queued after way.borrow-intern_callee.new way.intern_callee-cid.ensures.witnesses
+            (λ own. way.intern_callee-cid.ensures.keys after.types.old own args))
+      | inr way ↦ rw way.self-interner-is (unchanged after)
+    ] in
+    let whole = chain known.args.self.old arm known.borrow-end_arm.new
+          (chain known.args.self.old after arm (chain known.args.self.old held after (chain known.args.self.old now held known.loop-witness.invariant.keeps
+            known.unless_table.ensures.keeps) known.method_of.ensures.keeps) kept)
+          known.end_arm.ensures.keeps in
+    rw known.end-self whole
+
+pub emit-impl-FnCtx-a-b-eval_function_pointer-returns-in_err-end_arm-clause-keeps :
+    goal.emit-impl-FnCtx-a-b-eval_function_pointer-returns-in_err-end_arm-clause-keeps-goal
+emit-impl-FnCtx-a-b-eval_function_pointer-returns-in_err-end_arm-clause-keeps known =
+    let now = known.loop-witness.self in
+    let held = known.borrow-unless_table.new in
+    let after = known.borrow-method_of-in-Method.new in
+    let queue = known.match-method_of.self-interner in
+    let arm = record after { interner = record after.interner { old = queue } } in
+    let kept : Keeps after arm = elim known.match-method_of.branch [
+      | inl way ↦
+          let args = rw way.in-Ok.is at known.method_of.ensures.owned in
+          rw way.self-interner-is (queued after way.borrow-intern_descriptor-in-Ok.new way.intern_descriptor-cid-in-Ok.ensures.witnesses
+            (λ own. way.intern_descriptor-cid-in-Ok.ensures.keys after.types.old own args))
+      | inr way ↦ rw way.self-interner-is (unchanged after)
+    ] in
+    let whole = chain known.args.self.old arm known.borrow-end_arm.new
+          (chain known.args.self.old after arm (chain known.args.self.old held after (chain known.args.self.old now held known.loop-witness.invariant.keeps
+            known.unless_table.ensures.keeps) known.method_of.ensures.keeps) kept)
+          known.end_arm.ensures.keeps in
+    rw known.end-self whole
+
+pub emit-impl-FnCtx-a-b-eval_function_pointer-returns-clause-keeps :
+    goal.emit-impl-FnCtx-a-b-eval_function_pointer-returns-clause-keeps-goal
+emit-impl-FnCtx-a-b-eval_function_pointer-returns-clause-keeps known =
+    let now = known.args.self.old in
+    elim known.after-match-fref.branch [
+      | inl way ↦ rw way.end-self (queued now way.borrow-intern_descriptor.new way.intern_descriptor-cid.ensures.witnesses
+          (λ queue. way.intern_descriptor-cid.ensures.keys now.types.old queue way.loop-ga.invariant))
+      | inr (inl way) ↦ rw way.end-self (elim way.after-match-witness_arg.branch [
+          | inl method ↦
+              let after = method.borrow-method_of.new in
+              let args = rw method.in_ok-fn_id.is at method.method_of-fn_id.ensures.owned in
+              rw method.self-is (then_queued now after method.borrow-intern_descriptor-in-Known.new method.method_of-fn_id.ensures.keeps
+                  method.intern_descriptor-cid-in-Known.ensures.witnesses
+                  (λ queue. method.intern_descriptor-cid-in-Known.ensures.keys after.types.old queue args))
+          | inr (inl way) ↦ grind_qf only (way)
+          | inr (inr (inl way)) ↦ grind_qf only (way)
+          | inr (inr (inr way)) ↦ rw way.self-is way.loop-witness.invariant.keeps
+        ])
+      | inr (inr way) ↦ way.load_word-2.ensures.keeps
+    ]
+
+pub emit-impl-FnCtx-a-b-resolve_callee-loop-ga-preserved :
+    goal.emit-impl-FnCtx-a-b-resolve_callee-loop-ga-preserved-goal
+emit-impl-FnCtx-a-b-resolve_callee-loop-ga-preserved known =
+    let looked = known.lookup.ensures.known _ known.requires.ready.env in
+    let owned : Owns known.args.self.old.types.old known.in_ok-c.field-0 =
+          grind_qf only (looked, known.map_err-c.ensures.value, known.in_ok-c.is) in
+    rw known.push.ensures.value (each_with_last _ _ _ known.loop-ga.invariant owned)
+
+pub emit-impl-FnCtx-a-b-eval_function_pointer-loop-ga-preserved :
+    goal.emit-impl-FnCtx-a-b-eval_function_pointer-loop-ga-preserved-goal
+emit-impl-FnCtx-a-b-eval_function_pointer-loop-ga-preserved known =
+    let looked = known.lookup.ensures.known _ known.requires.ready.env in
+    let owned : Owns known.args.self.old.types.old known.in_ok-c.field-0 =
+          grind_qf only (looked, known.map_err-c.ensures.value, known.in_ok-c.is) in
+    rw known.push.ensures.value (each_with_last _ _ _ known.loop-ga.invariant owned)
+
+pub emit-impl-FnCtx-a-b-emit_intrinsic-returns-in_err-atomic_width-2-clause-keeps :
+    goal.emit-impl-FnCtx-a-b-emit_intrinsic-returns-in_err-atomic_width-2-clause-keeps-goal
+emit-impl-FnCtx-a-b-emit_intrinsic-returns-in_err-atomic_width-2-clause-keeps known =
+    let start = known.args.self.old in
+    let types = known.borrow-layout-in-AtomicStore.new in
+    let learns : Learns start.types.old types (λ _. ⊤) = grind_qf only (known.layout-in-AtomicStore.ensures.value) in
+    rw known.end-self (chain start known.borrow-load_word-in-Some-12.new known.borrow-load_word-in-Some-13.new
+      (chain start (record start { types = record start.types { old = types } }) known.borrow-load_word-in-Some-12.new
+      (grown start types learns)
+      known.load_word-in-Some-12.ensures.keeps)
+      known.load_word-in-Some-13.ensures.keeps)
+
+pub emit-impl-FnCtx-a-b-emit_intrinsic-returns-in_err-atomic_width-3-clause-keeps :
+    goal.emit-impl-FnCtx-a-b-emit_intrinsic-returns-in_err-atomic_width-3-clause-keeps-goal
+emit-impl-FnCtx-a-b-emit_intrinsic-returns-in_err-atomic_width-3-clause-keeps known =
+    let start = known.args.self.old in
+    let types = known.borrow-layout-in-Swap.new in
+    let learns : Learns start.types.old types (λ _. ⊤) = grind_qf only (known.layout-in-Swap.ensures.value) in
+    rw known.end-self (chain start known.borrow-load_word-in-Some-14.new known.borrow-load_word-in-Some-15.new
+      (chain start (record start { types = record start.types { old = types } }) known.borrow-load_word-in-Some-14.new
+      (grown start types learns)
+      known.load_word-in-Some-14.ensures.keeps)
+      known.load_word-in-Some-15.ensures.keeps)
+
+pub emit-impl-FnCtx-a-b-emit_intrinsic-returns-in_err-atomic_width-4-clause-keeps :
+    goal.emit-impl-FnCtx-a-b-emit_intrinsic-returns-in_err-atomic_width-4-clause-keeps-goal
+emit-impl-FnCtx-a-b-emit_intrinsic-returns-in_err-atomic_width-4-clause-keeps known =
+    let start = known.args.self.old in
+    let types = known.borrow-layout-in-CompareExchange.new in
+    let learns : Learns start.types.old types (λ _. ⊤) = grind_qf only (known.layout-in-CompareExchange.ensures.value) in
+    rw known.end-self (chain start known.borrow-load_word-in-Some-17.new known.borrow-load_word-in-Some-18.new
+      (chain start known.borrow-load_word-in-Some-16.new known.borrow-load_word-in-Some-17.new
+      (chain start (record start { types = record start.types { old = types } }) known.borrow-load_word-in-Some-16.new
+      (grown start types learns)
+      known.load_word-in-Some-16.ensures.keeps)
+      known.load_word-in-Some-17.ensures.keeps)
+      known.load_word-in-Some-18.ensures.keeps)
+
+pub emit-impl-FnCtx-a-b-emit_vector-returns-in_err-write_operand_to-3-clause-keeps :
+    goal.emit-impl-FnCtx-a-b-emit_vector-returns-in_err-write_operand_to-3-clause-keeps-goal
+emit-impl-FnCtx-a-b-emit_vector-returns-in_err-write_operand_to-3-clause-keeps known =
+    let start = known.args.self.old in
+    let written = known.borrow-write_operand_to-in-SetLane.new in
+    let types = known.borrow-layout.new in
+    let learns : Learns written.types.old types (λ _. ⊤) = grind_qf only (known.layout.ensures.value) in
+    let wide = record written { types = record written.types { old = types } } in
+    let loaded = known.borrow-load_word-in-Simd.new in
+    chain start loaded known.args.self.new
+      (chain start wide loaded
+        (then_grown start written types known.write_operand_to-in-SetLane.ensures.keeps learns)
+        known.load_word-in-Simd.ensures.keeps)
+      known.write_operand_to-in-Simd.ensures.keeps
+
+pub emit-impl-FnCtx-a-b-emit_statement-returns-clause-keeps :
+    goal.emit-impl-FnCtx-a-b-emit_statement-returns-clause-keeps-goal
+emit-impl-FnCtx-a-b-emit_statement-returns-clause-keeps known =
+    elim known.match-stmt.branch [
+      | inl way ↦ grind_qf only (way)
+      | inr (inl way) ↦ grind_qf only (way)
+      | inr (inr (inl way)) ↦ grind_qf only (way)
+      | inr (inr (inr (inl way))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inl way)))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inl way))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inl way)))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inl way))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr way))))))))) ↦ grind_qf only (way)
+    ]
+
+pub emit-impl-FnCtx-a-b-emit_assign-returns-clause-keeps :
+    goal.emit-impl-FnCtx-a-b-emit_assign-returns-clause-keeps-goal
+emit-impl-FnCtx-a-b-emit_assign-returns-clause-keeps known =
+    elim known.after-match-rvalue.branch [
+      | inl way ↦ grind_qf only (way)
+      | inr (inl way) ↦ grind_qf only (way)
+      | inr (inr (inl way)) ↦ grind_qf only (way)
+      | inr (inr (inr (inl way))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inl way)))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inl way))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inl way)))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inl way))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))))))))))) ↦
+          let start = known.args.self.old in
+          let types = way.if-not-matches.self-types in
+          let learns : Learns start.types.old types (λ _. ⊤) = grind_qf only (way.if-not-matches) in
+          let wide = record start { types = record start.types { old = types } } in
+          let after = way.borrow-intern_table.new in
+          let looked = way.lookup-in-TablePointer.ensures.known _ known.requires.ready.env in
+          let target : Owns start.types.old way.in_ok-target.field-0 =
+                grind_qf only (looked, way.map_err-target.ensures.value, way.in_ok-target.is) in
+          chain start (record wide { interner = record wide.interner { old = after } }) known.args.self.new
+            (then_queued start wide after (grown start types learns) way.intern_table-tid.ensures.witnesses
+              (λ queue. way.intern_table-tid.ensures.keys types queue (learns.owns _ target)))
+            way.store_word-in-TablePointer.ensures.keeps
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))))))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr way)))))))))))))))))))))) ↦ grind_qf only (way)
+    ]
+
+pub emit-impl-FnCtx-a-b-emit_vector-returns-clause-keeps :
+    goal.emit-impl-FnCtx-a-b-emit_vector-returns-clause-keeps-goal
+emit-impl-FnCtx-a-b-emit_vector-returns-clause-keeps known =
+    elim known.after-match-vop.branch [
+      | inl way ↦ grind_qf only (way)
+      | inr (inl way) ↦ grind_qf only (way)
+      | inr (inr (inl way)) ↦
+          let start = known.args.self.old in
+          let written = way.borrow-write_operand_to-in-SetLane.new in
+          elim way.after-match-view.branch [
+            | inl lane ↦
+                let types = lane.borrow-layout.new in
+                let learns : Learns written.types.old types (λ _. ⊤) = grind_qf only (lane.layout.ensures.value) in
+                let wide = record written { types = record written.types { old = types } } in
+                let loaded = lane.borrow-load_word-in-Simd.new in
+                chain start loaded known.args.self.new
+                  (chain start wide loaded
+                    (then_grown start written types way.write_operand_to-in-SetLane.ensures.keeps learns)
+                    lane.load_word-in-Simd.ensures.keeps)
+                  lane.write_operand_to-in-Simd.ensures.keeps
+            | inr other ↦ rw other.end-self way.write_operand_to-in-SetLane.ensures.keeps
+          ]
+      | inr (inr (inr (inl way))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inl way)))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inl way))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inl way)))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inl way))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr way))))))))))))))) ↦ grind_qf only (way)
+    ]
+
+pub emit-impl-FnCtx-a-b-emit_intrinsic-returns-clause-keeps :
+    goal.emit-impl-FnCtx-a-b-emit_intrinsic-returns-clause-keeps-goal
+emit-impl-FnCtx-a-b-emit_intrinsic-returns-clause-keeps known =
+    let start = known.args.self.old in
+    elim known.match-intr.branch [
+      | inl way ↦
+          let types = way.borrow-layout.new in
+          let learns : Learns start.types.old types (λ _. ⊤) = grind_qf only (way.layout.ensures.value) in
+          let wide = record start { types = record start.types { old = types } } in
+          let laid = grown start types learns in
+          rw way.end-self (elim way.if-matches.branch [
+            | inl pair ↦
+                let first = pair.borrow-load_128.new in
+                let both = pair.borrow-load_128-then-matches.new in
+                let loaded = chain start first both
+                      (chain start wide first laid pair.load_128.ensures.keeps)
+                      pair.load_128-then-matches.ensures.keeps in
+                let rest : Keeps both pair.match-wop.self = elim pair.match-wop.branch [
+                      | inl op ↦ grind_qf only (op)
+                      | inr (inl op) ↦ grind_qf only (op)
+                      | inr (inr (inl op)) ↦ grind_qf only (op)
+                      | inr (inr (inr (inl op))) ↦ grind_qf only (op)
+                      | inr (inr (inr (inr op))) ↦ grind_qf only (op)
+                    ] in
+                rw pair.self-is (chain start both pair.match-wop.self loaded rest)
+            | inr word ↦
+                let first = word.borrow-load_word-else-matches.new in
+                let both = word.borrow-load_word-else-matches-2.new in
+                let loaded = chain start first both
+                      (chain start wide first laid word.load_word-else-matches.ensures.keeps)
+                      word.load_word-else-matches-2.ensures.keeps in
+                let third = word.after-match-get-else-matches.self in
+                let fourth = word.after-match-get-else-matches-2.self in
+                let more : Keeps both third = grind_qf only (word.after-match-get-else-matches) in
+                let last : Keeps third fourth = grind_qf only (word.after-match-get-else-matches-2) in
+                rw word.self-is (chain start third fourth (chain start both third loaded more) last)
+          ])
+      | inr (inl way) ↦ grind_qf only (way)
+      | inr (inr (inl way)) ↦ rw way.end-self (elim way.after-match-get-in-Repeat.branch [
+          | inl value ↦ rw value.self-is (elim value.after-match-view.branch [
+              | inl lanes ↦
+                  let types = lanes.borrow-layout-in-Some.new in
+                  let learns : Learns start.types.old types (λ _. ⊤) = grind_qf only (lanes.layout-in-Some.ensures.value) in
+                  let laid = grown start types learns in
+                  rw lanes.self-is (elim lanes.after-if-esz-gt0.branch [
+                    | inl more ↦ rw more.self-is (chain start (record start { types = record start.types { old = types } })
+                        more.borrow-write_operand_to-then-count-gt0.new laid
+                        more.write_operand_to-then-count-gt0.ensures.keeps)
+                    | inr nothing ↦ rw nothing.self-is laid
+                  ])
+              | inr other ↦ rw other.self-is (unchanged start)
+            ])
+          | inr missing ↦ rw missing.self-is (unchanged start)
+        ])
+      | inr (inr (inr (inl way))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inl way)))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inl way))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inl way)))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inl way))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))) ↦
+          let types = way.borrow-layout-in-AtomicLoad.new in
+          let learns : Learns start.types.old types (λ _. ⊤) = grind_qf only (way.layout-in-AtomicLoad.ensures.value) in
+          let wide = record start { types = record start.types { old = types } } in
+          let laid = grown start types learns in
+          elim way.after-match-get-in-AtomicLoad.branch [
+            | inl done ↦ chain start done.borrow-load_word-in-Some-11.new known.args.self.new
+                (chain start wide done.borrow-load_word-in-Some-11.new
+                laid done.load_word-in-Some-11.ensures.keeps)
+                done.store_word-in-Some-4.ensures.keeps
+            | inr missing ↦ rw missing.end-self laid
+          ]
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))))) ↦
+          let types = way.borrow-layout-in-AtomicStore.new in
+          let learns : Learns start.types.old types (λ _. ⊤) = grind_qf only (way.layout-in-AtomicStore.ensures.value) in
+          let wide = record start { types = record start.types { old = types } } in
+          let laid = grown start types learns in
+          rw way.end-self (elim way.after-match-in-AtomicStore.branch [
+            | inl done ↦ rw done.self-is (chain start done.borrow-load_word-in-Some-12.new done.borrow-load_word-in-Some-13.new
+                (chain start wide done.borrow-load_word-in-Some-12.new
+                laid done.load_word-in-Some-12.ensures.keeps) done.load_word-in-Some-13.ensures.keeps)
+            | inr missing ↦ rw missing.self-is laid
+          ])
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))))) ↦
+          let types = way.borrow-layout-in-Swap.new in
+          let learns : Learns start.types.old types (λ _. ⊤) = grind_qf only (way.layout-in-Swap.ensures.value) in
+          let wide = record start { types = record start.types { old = types } } in
+          let laid = grown start types learns in
+          elim way.after-match-in-Swap.branch [
+            | inl done ↦ chain start done.borrow-load_word-in-Some-15.new known.args.self.new
+                (chain start done.borrow-load_word-in-Some-14.new done.borrow-load_word-in-Some-15.new
+                (chain start wide done.borrow-load_word-in-Some-14.new
+                laid done.load_word-in-Some-14.ensures.keeps) done.load_word-in-Some-15.ensures.keeps)
+                done.store_word-in-Some-5.ensures.keeps
+            | inr missing ↦ rw missing.end-self laid
+          ]
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))))))) ↦
+          let types = way.borrow-layout-in-CompareExchange.new in
+          let learns : Learns start.types.old types (λ _. ⊤) = grind_qf only (way.layout-in-CompareExchange.ensures.value) in
+          let wide = record start { types = record start.types { old = types } } in
+          let laid = grown start types learns in
+          elim way.after-match-in-CompareExchange.branch [
+            | inl done ↦ chain start done.borrow-load_word-in-Some-18.new known.args.self.new
+                (chain start done.borrow-load_word-in-Some-17.new done.borrow-load_word-in-Some-18.new
+                (chain start done.borrow-load_word-in-Some-16.new done.borrow-load_word-in-Some-17.new
+                (chain start wide done.borrow-load_word-in-Some-16.new
+                laid done.load_word-in-Some-16.ensures.keeps) done.load_word-in-Some-17.ensures.keeps) done.load_word-in-Some-18.ensures.keeps)
+                done.store_word-in-Some-6.ensures.keeps
+            | inr missing ↦ rw missing.end-self laid
+          ]
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))))))) ↦
+          let types = way.borrow-layout-in-Fetch.new in
+          let learns : Learns start.types.old types (λ _. ⊤) = grind_qf only (way.layout-in-Fetch.ensures.value) in
+          let wide = record start { types = record start.types { old = types } } in
+          let laid = grown start types learns in
+          elim way.after-match-in-Fetch.branch [
+            | inl done ↦ chain start done.borrow-load_word-in-Some-20.new known.args.self.new
+                (chain start done.borrow-load_word-in-Some-19.new done.borrow-load_word-in-Some-20.new
+                (chain start wide done.borrow-load_word-in-Some-19.new
+                laid done.load_word-in-Some-19.ensures.keeps) done.load_word-in-Some-20.ensures.keeps)
+                done.store_word-in-Some-7.ensures.keeps
+            | inr missing ↦ rw missing.end-self laid
+          ]
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))))))))))))))) ↦ grind_qf only (way)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr way)))))))))))))))))))))) ↦ grind_qf only (way)
+    ]

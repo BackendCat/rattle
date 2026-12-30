@@ -4,9 +4,11 @@
 from RattleGenerated.Prelude use ThisTarget, ⊤
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.arm64_macos.crate.given use
+    emit_program-given,
     data-encode_constant-given, data-encode_one-given, data-encode_table-given,
     incremental-translate_item_key-given,
-    incremental-impl-CanonTypes-from_concrete-given,
+    incremental-impl-CanonTypes-from_concrete-given, incremental-impl-CanonTypes-to_concrete-given,
+    incremental-impl-Arm64Incremental-link_round-given,
     emit-place_homes-given, emit-share_homes-given,
     emit-impl-FnCtx-a-b-emit_body-given,
     emit-impl-FnCtx-a-b-unwind-given,
@@ -16,6 +18,7 @@ from Rattle.arm64_macos.crate.given use
     emit-impl-FnCtx-a-b-emit_vector-given,
     emit-impl-FnCtx-a-b-emit_intrinsic-given,
     emit-impl-FnCtx-a-b-eval_function_pointer-given,
+    emit-impl-FnCtx-a-b-resolve_callee-given,
     emit-impl-FnCtx-a-b-call_generic_method-given,
     emit-impl-FnCtx-a-b-eval_place-given,
     emit-impl-FnCtx-a-b-method_of-given,
@@ -169,10 +172,16 @@ emit-impl-FnCtx-a-b-call_generic_method = record {
   };
 }
 
+abbrev pub emit-impl-FnCtx-a-b-resolve_callee {𝓁} :
+    emit-impl-FnCtx-a-b-resolve_callee-given {𝓁, 0}
+emit-impl-FnCtx-a-b-resolve_callee = record {
+  loop-ga = λ now. Each (Owns now.self.old.types.old) now.concrete_args;
+}
+
 abbrev pub emit-impl-FnCtx-a-b-eval_function_pointer {𝓁} :
     emit-impl-FnCtx-a-b-eval_function_pointer-given {𝓁, 0}
 emit-impl-FnCtx-a-b-eval_function_pointer = record {
-  loop-ga = λ _. ⊤;
+  loop-ga = λ now. Each (Owns now.self.old.types.old) now.concrete_args;
   loop-witness = λ now. record {
     keeps : Keeps now.args.self.old now.self.old;
     env : OwnsAll now.self.old.types.old now.self.old.env;
@@ -303,6 +312,7 @@ abbrev pub data-encode_table {𝓁} : data-encode_table-given {𝓁, 0}
 data-encode_table = record {
   loop-i = λ now. record {
     learns : Learns now.args.types.old now.types.old λ _. ⊤;
+    witnesses : now.interner.old.witnesses ≡ now.args.interner.old.witnesses;
     keys : OwnsKeys now.args.types.old now.args.interner.old → OwnsKeys now.types.old now.interner.old;
   };
 }
@@ -312,6 +322,7 @@ data-encode_constant = record {
   loop-pending = λ now. record {
     learns : Learns now.args.types.old now.types.old λ _. ⊤;
     owns : Each (OwnsTask now.types.old) now.pending;
+    witnesses : now.interner.old.witnesses ≡ now.args.interner.old.witnesses;
     keys : OwnsAll now.args.types.old now.args.env.now → OwnsKeys now.args.types.old now.args.interner.old
         → OwnsKeys now.types.old now.interner.old;
   };
@@ -324,4 +335,108 @@ data-encode_one = record {
   loop-idx = λ now. OwnsAll now.types.old now.env.now → Each (Owns now.types.old) now.args-2;
   loop-i = λ _. ⊤;
   loop-fi = λ now. Each (λ row. Owns now.types.old row.1) now.specs;
+}
+
+-- Everything that is queued, and every table of a trait, uses types that are known by then.
+abbrev pub emit_program {𝓁} : emit_program-given {𝓁, 0}
+emit_program = record {
+  loop-unit = λ _. ⊤;
+  loop-d = λ _. ⊤;
+  loop-unit-2 = λ _. ⊤;
+  loop-f = λ _. ⊤;
+  loop-d-2 = λ _. ⊤;
+  loop-ci = λ _. ⊤;
+  loop-ci-2 = λ _. ⊤;
+  loop-crossing = λ _. ⊤;
+  loop-i = λ _. ⊤;
+  loop-i-else-is_linux = λ _. ⊤;
+  loop-wi = λ now. record {
+    keys : OwnsKeys now.types now.interner;
+    witnesses : Each (λ row. Each (Owns now.types) row.1) now.interner.witnesses;
+    tables : Each (λ row. Each (Owns now.types) row.1) now.tables_of;
+  };
+  loop-oi = λ _. ⊤;
+  loop-trait_bits = λ now. record {
+    witnesses : Each (λ row. Each (Owns now.types) row.1) now.interner.witnesses;
+    left : Each (λ row. Each (Owns now.types) row.1) now.trait_bits-iterator;
+  };
+  loop-trait_bits-then-kind-eq1 = λ _. ⊤;
+  loop-symbol = λ _. ⊤;
+  loop-i-2 = λ _. ⊤;
+  loop-checked = λ _. ⊤;
+  loop-i-3 = λ _. ⊤;
+  loop-i-4 = λ _. ⊤;
+  loop-i-5 = λ _. ⊤;
+  loop-i-6 = λ _. ⊤;
+  loop-i-7 = λ _. ⊤;
+  loop-i-8 = λ _. ⊤;
+  loop-i-9 = λ _. ⊤;
+  loop-i-10 = λ _. ⊤;
+  loop-i-11 = λ _. ⊤;
+  loop-i-12 = λ _. ⊤;
+  loop-i-13 = λ _. ⊤;
+  loop-fi = λ _. ⊤;
+  loop-wi2 = λ _. ⊤;
+  loop-i-14 = λ _. ⊤;
+  loop-i-15 = λ _. ⊤;
+  loop-ri = λ _. ⊤;
+}
+
+-- A canonical type is made concrete once a round. The map keeps it for the next use.
+abbrev pub incremental-impl-CanonTypes-to_concrete {𝓁} : incremental-impl-CanonTypes-to_concrete-given {𝓁, 0}
+incremental-impl-CanonTypes-to_concrete = record {
+  loop-cid = λ now. (types : Known) → Each (λ row. Owns types row.1) now.to_c-initial.old → OwnsAll types now.env
+      → Each (λ row. Owns types row.1) now.to_c.old;
+}
+
+abbrev pub incremental-impl-Arm64Incremental-link_round {𝓁} :
+    incremental-impl-Arm64Incremental-link_round-given {𝓁, 0}
+incremental-impl-Arm64Incremental-link_round = record {
+  loop-i = λ _. ⊤;
+  loop-i-else-is_linux = λ _. ⊤;
+  loop-wi = λ now. record {
+    canon : Each (λ row. Owns now.types row.1) now.canon_to_c;
+    witnesses : Each (λ row. Each (Owns now.types) row.1) now.witnesses;
+  };
+  loop-oi = λ _. ⊤;
+  loop-trait_bits = λ _. ⊤;
+  loop-trait_bits-then-wi-len = λ now. record {
+    canon : Each (λ row. Owns now.types row.1) now.canon_to_c;
+    witnesses : Each (λ row. Each (Owns now.types) row.1) now.witnesses;
+  };
+  loop-known = λ now. record {
+    learns : Learns now.types-initial now.types λ _. ⊤;
+    canon : Each (λ row. Owns now.types row.1) now.canon_to_c;
+    known : Each (Owns now.types) now.known.old;
+  };
+  loop-aid = λ now. record {
+    canon : Each (λ row. Owns now.types row.1) now.canon_to_c;
+    args : Each (Owns now.types) now.concrete_args;
+    witnesses : Each (λ row. Each (Owns now.types) row.1) now.witnesses;
+  };
+  loop-trait_bits-then-not-is_hit = λ _. ⊤;
+  loop-fi = λ _. ⊤;
+  loop-di = λ _. ⊤;
+  loop-ri = λ _. ⊤;
+  loop-di-in-Some = λ _. ⊤;
+  loop-ri-in-Some = λ _. ⊤;
+  loop-di-in-Some-2 = λ _. ⊤;
+  loop-symbol = λ _. ⊤;
+  loop-i-2 = λ _. ⊤;
+  loop-i-3 = λ _. ⊤;
+  loop-i-4 = λ _. ⊤;
+  loop-i-5 = λ _. ⊤;
+  loop-i-6 = λ _. ⊤;
+  loop-i-7 = λ _. ⊤;
+  loop-i-8 = λ _. ⊤;
+  loop-i-9 = λ _. ⊤;
+  loop-i-10 = λ _. ⊤;
+  loop-i-11 = λ _. ⊤;
+  loop-i-12 = λ _. ⊤;
+  loop-i-13 = λ _. ⊤;
+  loop-fi-in-Some = λ _. ⊤;
+  loop-i-14 = λ _. ⊤;
+  loop-i-15 = λ _. ⊤;
+  loop-ri-in-Some-2 = λ _. ⊤;
+  loop-ri-in-Some-3 = λ _. ⊤;
 }
