@@ -71,7 +71,7 @@ class MacTests(unittest.TestCase):
     def test_no_note_sends_a_system_without_proofs_to_a_proof(self):
         left_out = [("skip", "Trial build", "left out (--quick)", None)]
         for mac, windows in ((True, False), (False, True), (False, False)):
-            with self.subTest(mac=mac, windows=windows), mock.patch.multiple(m, IS_MAC=mac, IS_WINDOWS=windows):
+            with self.subTest(mac=mac, windows=windows), mock.patch.multiple(m, IS_MAC=mac, IS_WINDOWS=windows, LINUX_MACHINE="x86_64"):
                 linux = not mac and not windows
                 self.assertIn("run `cargo rattle prove`;" if linux else "run `cargo rattle prove`, not on this system yet;", m._plain_dialect_note())
                 self.assertIn("`cargo rattle prove` asks" if linux else "`cargo rattle prove`, not on this system yet, asks", m.exit_hint(-8))
@@ -85,7 +85,7 @@ class MacTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, _cwd(Path(folder)):
             Path("Rattle.json").write_text("{}")
             for windows, says in ((True, "`cargo rattle prove`, not on this system yet, proves them"), (False, "`cargo rattle prove` proves them")):
-                with self.subTest(windows=windows), mock.patch.multiple(m, IS_MAC=False, IS_WINDOWS=windows):
+                with self.subTest(windows=windows), mock.patch.multiple(m, IS_MAC=False, IS_WINDOWS=windows, LINUX_MACHINE="x86_64"):
                     code, _, err = run_cargo_rattle("test")
                     self.assertEqual(code, 1)
                     self.assertIn(says, err)
@@ -101,7 +101,7 @@ class MacTests(unittest.TestCase):
                 ("toolchain", "install"), ("toolchain", "link")]
         for mac, folder, other in ((True, "library", "std"), (False, "std", "library")):
             for words in asks:
-                with self.subTest(mac=mac, words=words), mock.patch.multiple(m, IS_MAC=mac, IS_WINDOWS=False):
+                with self.subTest(mac=mac, words=words), mock.patch.multiple(m, IS_MAC=mac, IS_WINDOWS=False, LINUX_MACHINE="x86_64"):
                     code, out, err = run_cargo_rattle(*words, "--help")
                     self.assertEqual(code, 0, out + err)
                     text = " ".join(out.split())
@@ -112,7 +112,7 @@ class MacTests(unittest.TestCase):
         crates = [("app", Path("src/lib.rt"), [])]
         for mac, folder in ((True, "library"), (False, "std")):
             with self.subTest(mac=mac), mock.patch.multiple(
-                    m, IS_MAC=mac, IS_WINDOWS=False, find_compiler=lambda chosen: None, doc_crates=lambda package: crates):
+                    m, IS_MAC=mac, IS_WINDOWS=False, LINUX_MACHINE="x86_64", find_compiler=lambda chosen: None, doc_crates=lambda package: crates):
                 with self.assertRaises(SystemExit) as stop:
                     m._fuzz_build("app", "parse", Path("fuzz/parse.rt"), mock.Mock(compiler=None))
                 self.assertIn("a compiler package (`rattle` and `%s/`) with --compiler" % folder, str(stop.exception))
@@ -130,7 +130,7 @@ class MacTests(unittest.TestCase):
                 for mac, folder in ((True, "library"), (False, "std")):
                     for words, says in ((("test", "--doc"), "no compiler to run them"), (("bench",), "no compiler to build them")):
                         with self.subTest(mac=mac, words=words), mock.patch.multiple(
-                                m, IS_MAC=mac, IS_WINDOWS=False, find_compiler=lambda chosen: None):
+                                m, IS_MAC=mac, IS_WINDOWS=False, LINUX_MACHINE="x86_64", find_compiler=lambda chosen: None):
                             code, out, err = run_cargo_rattle(*words)
                             self.assertNotEqual(code, 0, out + err)
                             self.assertIn("%s: name a compiler package (`rattle` and `%s/`) with --compiler" % (says, folder), err)
