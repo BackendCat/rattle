@@ -4,6 +4,8 @@
 //! 16 KiB Apple Silicon 64-bit Mach-O executable emitter with `LC_DYLD_CHAINED_FIXUPS`,
 //! optional second `LC_LOAD_DYLIB` (e.g. `libantt_facade.dylib`), and embedded ad-hoc `LC_CODE_SIGNATURE`.
 
+ghost { from RattleLemmas.Results use IfOk, IfErr };
+
 use crate::darwin::DylibImport;
 use crate::sha256;
 
@@ -204,7 +206,11 @@ pub(crate) fn build_fixups(imports: &[DylibImport], data_seg_off: u64) -> Vec<u8
 
 // The first page holds the 32-byte mach_header_64 and all load commands.
 // Check before narrowing. Saturation also rejects a sum that cannot fit in usize.
-pub(crate) fn command_size(fixed: usize, extra: usize) -> Result<u32, String> {
+pub(crate) fn command_size(fixed: usize, extra: usize) -> Result<u32, String>
+    ensures exact { IfOk result λ it. it ≡ fixed + extra }
+    ensures fits { IfOk result λ it. it ≤ 16352 }
+    ensures refused { IfErr result λ why. (fixed + extra ≤ 16352) → ⊥ }
+{
     let size = fixed.saturating_add(extra);
     if size > 16352 {
         return Err(String::from("arm64: Mach-O load commands do not fit in the first 16 KiB page"));
@@ -438,6 +444,17 @@ impl LayoutOffsets {
     }
 }
 
+/// Section offsets and link-edit data commands use 32-bit fields even in a 64-bit image.
+pub(crate) fn file_field(value: u64) -> Result<u32, String>
+    ensures exact { IfOk result λ it. it ≡ value }
+    ensures refused { IfErr result λ why. (value ≤ 4294967295) → ⊥ }
+{
+    if value > 0xFFFF_FFFF {
+        return Err(String::from("arm64: Mach-O file field exceeds 32 bits"));
+    }
+    Ok(value as u32)
+}
+
 /// Assemble and self-sign a complete, immediately-executable Apple Silicon 64-bit ARM64 Mach-O binary.
 #[partial]
 pub fn emit_executable(
@@ -456,12 +473,15 @@ pub fn emit_executable(
     let strtab_bytes: [u8; 8] = [0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
 
     let linkedit_fileoff = layout.bss_start;
-    let fixups_off = linkedit_fileoff as u32;
-    let exports_off = fixups_off.wrapping_add(fixups.len() as u32);
-    let str_off = exports_off.wrapping_add(exports_bytes.len() as u32);
+    let fixups_off = file_field(linkedit_fileoff)?;
+    let fixups_size = file_field(fixups.len() as u64)?;
+    let exports_off = file_field((fixups_off as u64).wrapping_add(fixups_size as u64))?;
+    let str_off = file_field((exports_off as u64).wrapping_add(exports_bytes.len() as u64))?;
     let linkedit_raw_end = (str_off as u64).wrapping_add(strtab_bytes.len() as u64);
     let code_sig_off = align16(linkedit_raw_end);
-    let code_sig_size = sha256::signature_size(code_sig_off);
+    let signature_off = file_field(code_sig_off)?;
+    let code_sig_size = sha256::signature_size(signature_off);
+    let signature_size = file_field(code_sig_size)?;
     let total_file_size = code_sig_off.wrapping_add(code_sig_size);
     let linkedit_filesize = total_file_size.wrapping_sub(linkedit_fileoff);
     let linkedit_vmsize = align_page(linkedit_filesize);
@@ -473,7 +493,7 @@ pub fn emit_executable(
         "__TEXT",
         IMAGE_BASE.wrapping_add(layout.pointers_start),
         layout.text_start.wrapping_sub(layout.pointers_start),
-        layout.pointers_start as u32,
+        file_field(layout.pointers_start)?,
         PAGE_ALIGN_LOG2,
         0,
     );
@@ -482,7 +502,7 @@ pub fn emit_executable(
         "__TEXT",
         IMAGE_BASE.wrapping_add(layout.text_start),
         layout.imports_start.wrapping_sub(layout.text_start),
-        layout.text_start as u32,
+        file_field(layout.text_start)?,
         2,
         0x8000_0400, // S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS
     ));
@@ -491,7 +511,7 @@ pub fn emit_executable(
         "__DATA",
         IMAGE_BASE.wrapping_add(layout.imports_start),
         (imports.len() as u64).wrapping_mul(8),
-        layout.imports_start as u32,
+        file_field(layout.imports_start)?,
         3,
         0x0000_0006, // S_NON_LAZY_SYMBOL_POINTERS
     );
@@ -500,7 +520,7 @@ pub fn emit_executable(
         "__DATA",
         IMAGE_BASE.wrapping_add(layout.data_start),
         layout.bss_start.wrapping_sub(layout.data_start),
-        layout.data_start as u32,
+        file_field(layout.data_start)?,
         PAGE_ALIGN_LOG2,
         0,
     ));
@@ -549,7 +569,7 @@ pub fn emit_executable(
         0,
         &[],
     )?);
-    lcs.push(lc_linkedit_data(0x8000_0034, fixups_off, fixups.len() as u32)); // LC_DYLD_CHAINED_FIXUPS
+    lcs.push(lc_linkedit_data(0x8000_0034, fixups_off, fixups_size)); // LC_DYLD_CHAINED_FIXUPS
     lcs.push(lc_linkedit_data(0x8000_0033, exports_off, exports_bytes.len() as u32)); // LC_DYLD_EXPORTS_TRIE
     lcs.push(lc_symtab(str_off, str_off, strtab_bytes.len() as u32));
     lcs.push(lc_dysymtab());
@@ -562,7 +582,7 @@ pub fn emit_executable(
     if let Some(dylib_path) = foreign_dylib {
         lcs.push(lc_load_dylib(dylib_path)?);
     }
-    lcs.push(lc_linkedit_data(0x1D, code_sig_off as u32, code_sig_size as u32)); // LC_CODE_SIGNATURE
+    lcs.push(lc_linkedit_data(0x1D, signature_off, signature_size)); // LC_CODE_SIGNATURE
 
     let mut lc_all = Vec::new();
     let mut i: usize = 0;
@@ -613,7 +633,7 @@ pub fn emit_executable(
     pad_to(&mut out, code_sig_off as usize);
 
     // Embedded ad-hoc Apple Silicon LC_CODE_SIGNATURE (zero external codesign needed!)
-    let sig = sha256::build_code_signature(&out, code_sig_off, layout.imports_start);
+    let sig = sha256::build_code_signature(&out, signature_off, layout.imports_start);
     out.extend_from_slice(&sig);
     Ok(out)
 }
