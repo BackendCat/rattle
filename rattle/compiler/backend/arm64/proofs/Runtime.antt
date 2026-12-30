@@ -19,7 +19,7 @@ from std.Option use some
 from std.Path use refl, sym, ◌∙◌, ◌≡◌
 
 mod _ {A : Type 0} where
-  each_prefix : (P : A → Type 0) (n : ℕ) (xs : List A) → Each P xs → Each P (take n xs)
+  pub each_prefix : (P : A → Type 0) (n : ℕ) (xs : List A) → Each P xs → Each P (take n xs)
   each_prefix P zero _ _ = each_of_none P
   each_prefix P (suc _) [] _ = each_of_none P
   each_prefix P (suc n) (x ∷ xs) each =
