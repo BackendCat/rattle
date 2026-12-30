@@ -5,7 +5,7 @@
 
 use crate::numbers::{darwin_signal, linux_signal};
 
-pub const LIBSYSTEM_IMPORTS: [&str; 113] = [
+pub const LIBSYSTEM_IMPORTS: [&str; 115] = [
     "_exit",                                 //  0
     "___error",                              //  1
     "_read",                                 //  2
@@ -119,6 +119,8 @@ pub const LIBSYSTEM_IMPORTS: [&str; 113] = [
     "_times",                                // 110
     "_utime",                                // 111
     "_pthread_main_np",                      // 112
+    "_kqueue",                               // 113
+    "_kevent",                               // 114
 ];
 
 /// C's `exit`, which flushes its streams and runs its handlers, as in a hosted program on x86-64. `_exit` does neither.
@@ -232,6 +234,8 @@ pub const IMP_TIME: u32 = 109;
 pub const IMP_TIMES: u32 = 110;
 pub const IMP_UTIME: u32 = 111;
 pub const IMP_PTHREAD_MAIN_NP: u32 = 112;
+pub const IMP_KQUEUE: u32 = 113;
+pub const IMP_KEVENT: u32 = 114;
 
 /// What `RT_LIMIT` calls, in this order. Only a program that C calls has these, in the next free slots.
 /// They have slots of their own even if the program declares the same symbols, since those can be from its `--image`.
@@ -489,7 +493,11 @@ pub fn lookup_syscall(name: &str) -> CallKind {
         "execve" => CallKind::DirectInt(IMP_EXECVE),
         "wait4" => CallKind::Wait4,
         "rt_sigaction" => CallKind::Sigaction,
-        "rt_sigprocmask" => CallKind::Sigprocmask,
+        // The second is the first with `how` 0 and no old mask, for `std::signal`.
+        "rt_sigprocmask" | "rt_sigprocmask_block" => CallKind::Sigprocmask,
+        // Darwin's own, with Darwin's arguments. Only the Mac's `std::signal` makes them.
+        "kqueue" => CallKind::DirectInt(IMP_KQUEUE),
+        "kevent" => CallKind::DirectInt(IMP_KEVENT),
         "close_range_cloexec" => CallKind::CloseRange,
         "fcntl_dupfd" => CallKind::Fcntl(0),
         "fcntl_getfd" => CallKind::Fcntl(1),

@@ -20,7 +20,7 @@ Inside, `std` works with Linux's numbers (x86-64) on every system, and the runti
 
 On a Mac, `Signal::from_number` accepts 1, 2, 3, 15, 28, 30 and 31. It gives `None` for every other number, including 10 and 12 (SIGBUS and SIGSYS). For each supported signal, `Signal::from_number(signal.number())` gives `Some(signal)`.
 
-Keep the Linux numbers when using the raw calls below. In particular, a Mac program that used to pass `Signal::User1.number()` or `Signal::User2.number()` to `os::unproved::kill` must pass 10 or 12 there instead. The runtime already translates those numbers. The same rule applies to bits in the raw signal mask. This change does not implement `signalfd` on macOS.
+Keep the Linux numbers when using the raw calls below. In particular, a Mac program that used to pass `Signal::User1.number()` or `Signal::User2.number()` to `os::unproved::kill` must pass 10 or 12 there instead. The runtime already translates those numbers. The same rule applies to bits in the raw signal mask. `os::linux::signalfd4` answers ENOSYS on macOS. `Signals` uses a kqueue there.
 
 ## Linux's numbers
 

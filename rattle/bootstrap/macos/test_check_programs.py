@@ -76,9 +76,9 @@ class Exceptions(unittest.TestCase):
             self.assertIsNone(check_programs.reason_against(name, ""))
 
     def test_a_plain_entry_holds_on_every_version(self):
-        name = "//library/std/tests/system/signals:signals_test"
+        name = "//library/std/tests/system/dns:messages_test"
         for version in ("15.8.3", "27.0.1", ""):
-            self.assertEqual(check_programs.reason_against(name, version), "macOS has no signalfd")
+            self.assertEqual(check_programs.reason_against(name, version), "the test names the loopback interface `lo`, and macOS calls it `lo0`")
 
 
 class Verdicts(unittest.TestCase):

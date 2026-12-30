@@ -20,7 +20,7 @@ use crate::buf::{
 };
 use crate::darwin::{
     darwin_value, lookup_syscall, CallKind, DylibImport, Translated, IMP_CLOCK_SETTIME, IMP_ERROR, IMP_EXIT,
-    IMP_EXIT_AT_ONCE, IMP_FCNTL, IMP_FSYNC, IMP_GETTIMEOFDAY, IMP_LINKAT, IMP_PTHREAD_GETSPECIFIC,
+    IMP_EXIT_AT_ONCE, IMP_FCNTL, IMP_FSYNC, IMP_GETTIMEOFDAY, IMP_KEVENT, IMP_KQUEUE, IMP_LINKAT, IMP_PTHREAD_GETSPECIFIC,
     IMP_PTHREAD_KEY_CREATE, IMP_PTHREAD_MAIN_NP, IMP_PTHREAD_SETSPECIFIC, IMP_SETTIMEOFDAY, IMP_TIME, IMP_TIMES,
     IMP_UTIME, IMP_WRITE, LIBSYSTEM_IMPORTS, MOST_BUFFERS, MOST_BYTES, NO_SUCH_NUMBER,
 };
@@ -534,6 +534,20 @@ fn each_call_that_starts_a_program_has_a_routine() {
         assert!(!matches!(lookup_syscall(name), CallKind::Enosys));
         assert!(emit_syscall(name).failure().is_none());
     }
+}
+
+/// `std::signal` on a Mac: the queue is Darwin's own, and the mask is Linux's and is translated.
+#[test]
+fn each_call_that_waits_for_a_signal_has_a_routine() {
+    for (name, slot) in [("kqueue", IMP_KQUEUE), ("kevent", IMP_KEVENT)] {
+        let b = emit_syscall(name);
+        assert!(b.failure().is_none());
+        assert_eq!(called_imports(&b), [slot, IMP_ERROR]);
+        assert!(has_word(&b, sxt(Width::B32, X0, X0)));
+    }
+    assert!(LIBSYSTEM_IMPORTS[IMP_KQUEUE as usize] == "_kqueue");
+    assert!(LIBSYSTEM_IMPORTS[IMP_KEVENT as usize] == "_kevent");
+    assert_eq!(emit_syscall("rt_sigprocmask_block").words, emit_syscall("rt_sigprocmask").words);
 }
 
 #[test]
