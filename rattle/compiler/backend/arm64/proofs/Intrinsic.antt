@@ -8,7 +8,6 @@ from Rattle.arm64_macos.crate.proofs.Adapters {𝓁} use keeps_all
 from Rattle.arm64_macos.specs use Ready, Keeps
 from Rattle.arm64_macos.types use emit-FnCtx as Context
 from Rattle.layout.specs.Interpreting use Learns
-from std.Logic use inl, inr
 
 pub kept_ready : (before after : Context) → Keeps before after → Ready before → Ready after
 kept_ready before after keeps ready = record {
@@ -68,16 +67,6 @@ emit-impl-FnCtx-a-b-emit_intrinsic-scalar_ty_of-requires known =
           known.args.self.old.types.old known.requires.ready.env in
     known.layout-in-Fetch.ensures.value.owns _ (rw known.in_ok-c-5.is at owned)
 
-pub emit-impl-FnCtx-a-b-emit_intrinsic-returns-clause-keeps :
-    goal.emit-impl-FnCtx-a-b-emit_intrinsic-returns-clause-keeps-goal
-emit-impl-FnCtx-a-b-emit_intrinsic-returns-clause-keeps known =
-    elim known.match-intr.branch [
-      | inl way ↦ grind_qf only (way)
-      | inr (inl way) ↦ grind_qf only (way)
-      | inr (inr (inl way)) ↦ grind_qf only (way)
-      | inr (inr (inr way)) ↦ grind_qf only (way) steps 8500000
-    ]
-
 pub emit-impl-FnCtx-a-b-write_operand_to-returns-in_err-map_err-clause-still_ready :
     goal.emit-impl-FnCtx-a-b-write_operand_to-returns-in_err-map_err-clause-still_ready-goal
 emit-impl-FnCtx-a-b-write_operand_to-returns-in_err-map_err-clause-still_ready known =
@@ -101,4 +90,19 @@ emit-impl-FnCtx-a-b-load_lane-returns-in_err-lane_offset-clause-still_ready know
 pub emit-impl-FnCtx-a-b-load_lane-returns-clause-still_ready :
     goal.emit-impl-FnCtx-a-b-load_lane-returns-clause-still_ready-goal
 emit-impl-FnCtx-a-b-load_lane-returns-clause-still_ready known =
+    kept_ready known.args.self.old known.args.self.new grind_qf known.requires.ready
+
+pub emit-impl-FnCtx-a-b-write_operand_to-returns-in_err-byte_offset-clause-still_ready :
+    goal.emit-impl-FnCtx-a-b-write_operand_to-returns-in_err-byte_offset-clause-still_ready-goal
+emit-impl-FnCtx-a-b-write_operand_to-returns-in_err-byte_offset-clause-still_ready known =
+    kept_ready known.args.self.old known.args.self.new grind_qf known.requires.ready
+
+pub emit-impl-FnCtx-a-b-write_operand_to-returns-in_err-byte_offset-2-clause-still_ready :
+    goal.emit-impl-FnCtx-a-b-write_operand_to-returns-in_err-byte_offset-2-clause-still_ready-goal
+emit-impl-FnCtx-a-b-write_operand_to-returns-in_err-byte_offset-2-clause-still_ready known =
+    kept_ready known.args.self.old known.args.self.new grind_qf known.requires.ready
+
+pub emit-impl-FnCtx-a-b-emit_mask_lane_cond-returns-in_err-shift-clause-still_ready :
+    goal.emit-impl-FnCtx-a-b-emit_mask_lane_cond-returns-in_err-shift-clause-still_ready-goal
+emit-impl-FnCtx-a-b-emit_mask_lane_cond-returns-in_err-shift-clause-still_ready known =
     kept_ready known.args.self.old known.args.self.new grind_qf known.requires.ready

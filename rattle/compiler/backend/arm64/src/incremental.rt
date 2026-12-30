@@ -14,7 +14,9 @@
 //! or removal of a `Type`/`Impl` declaration triggers a full clean invalidation, so that layouts
 //! are a fresh build's. The program behaves like a fresh build's, but its bytes can differ.
 
-ghost { from Rattle.layout.specs.Interpreting use Owns };
+ghost { from Rattle.layout.specs.Interpreting use Learns, Owns };
+ghost { from RattleLemmas.Results use IfOk };
+ghost { from RattleUsable.Conditions use Each };
 
 use crate::arm64::{b_rel, bl_rel, movk, movz};
 use crate::buf::*;
@@ -242,7 +244,12 @@ impl CanonTypes {
         types: &mut Types<'_>,
         to_c: &mut HashMap<u32, Concrete>,
         from_c: &mut HashMap<Concrete, u32>,
-    ) -> Result<Concrete, String> {
+    ) -> Result<Concrete, String>
+        requires { Each (λ row. Owns types.old row.1) to_c.old }
+        ensures learns { Learns types.old types.new λ _. ⊤ }
+        ensures kept { Each (λ row. Owns types.new row.1) to_c.new }
+        ensures owned { IfOk result (Owns types.new) }
+    {
         if let Some(&c) = to_c.get(&id) {
             return Ok(c);
         }
@@ -2268,7 +2275,7 @@ impl Arm64Incremental {
                     &linux_imports,
                     active_linux_lib,
                     dynamic_linker,
-                );
+                )?;
                 linux_dyn_plan = Some(plan);
                 l
             } else {

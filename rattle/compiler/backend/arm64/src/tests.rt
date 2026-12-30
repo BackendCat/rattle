@@ -12,7 +12,7 @@ use crate::arm64::{
     BASE_REG, Cond, FP, LIMIT_REG, LR, NOP, RET, SP, X0, X1, X2, X3, X4, X6, X8, X9, X10, X11, X12, X13, X15, X16, X17,
     X19, X20, XZR, add_imm, add_reg, adr, b_cond, b_rel, bl_rel, blr, br, brk, cbnz, cbz, cmn_imm, cmp_imm, cmp_reg,
     csel, cset, ldp_off, ldr_uoff, ldur, lsr_imm, mov_reg, mov_sp, movk, movn, movz, mul, orr_reg, stp_off, stp_pre,
-    str_uoff, stur, sub_imm, sub_reg, sub_sp_reg, sxt, uxt,
+    str_uoff, stur, sub_imm, sub_reg, sub_sp_reg, svc, sxt, uxt,
 };
 use crate::buf::{
     CodeBuf, FixupKind, IMPORT_POINTER, ItemKey, KIND_FOREIGN_ADAPTER, KIND_FUNCTION, KIND_RUNTIME, KIND_STATIC,
@@ -24,7 +24,7 @@ use crate::darwin::{
     IMP_PTHREAD_KEY_CREATE, IMP_PTHREAD_MAIN_NP, IMP_PTHREAD_SETSPECIFIC, IMP_SETTIMEOFDAY, IMP_TIME, IMP_TIMES,
     IMP_UTIME, IMP_WRITE, LIBSYSTEM_IMPORTS, MOST_BUFFERS, MOST_BYTES, NO_SUCH_NUMBER,
 };
-use crate::linux_runtime::{SYS_GETPID, SYS_GETTID, SYS_WRITE, emit_spawn_dynamic};
+use crate::linux_runtime::{self, SYS_GETPID, SYS_GETTID, SYS_WRITE, emit_spawn_dynamic};
 use crate::numbers::*;
 use crate::runtime::{
     emit_load_nbytes, emit_memcpy_const, emit_store_nbytes,
@@ -504,7 +504,7 @@ fn each_call_of_the_time_group_has_a_routine() {
     // Only clock 0 may be set, so every other number is refused outright, before the pointer is
     // looked at. The table of `clock_gettime` must not stand in for that: it would carry Linux's
     // REALTIME_COARSE (5) through to Darwin's settable REALTIME, and would write Darwin's 6 for
-    // clocks 1 and 7. Writing its no-such-number would be wrong in a quieter way, leaning on Darwin
+    // clock 7. Writing its no-such-number would be wrong in a quieter way, leaning on Darwin
     // to reject clock 64 and answering EFAULT first when the timespec is null.
     let b = emit_syscall("clock_settime");
     assert!(!has_word(&b, movz(X0, NO_SUCH_NUMBER, 0)));
@@ -548,6 +548,21 @@ fn each_call_that_waits_for_a_signal_has_a_routine() {
     assert!(LIBSYSTEM_IMPORTS[IMP_KQUEUE as usize] == "_kqueue");
     assert!(LIBSYSTEM_IMPORTS[IMP_KEVENT as usize] == "_kevent");
     assert_eq!(emit_syscall("rt_sigprocmask_block").words, emit_syscall("rt_sigprocmask").words);
+}
+
+#[test]
+fn truncate_by_path_is_a_call_of_arm64_linux() {
+    assert_eq!(linux_runtime::emit_syscall("truncate").words[..], [movz(X8, 45, 0), svc(0), RET]);
+}
+
+#[test]
+fn a_signal_action_is_passed_to_arm64_linux_as_it_is() {
+    assert_eq!(linux_runtime::emit_syscall("rt_sigaction").words[..], [movz(X8, 134, 0), svc(0), RET]);
+}
+
+#[test]
+fn a_signal_mask_is_passed_to_arm64_linux_as_it_is() {
+    assert_eq!(linux_runtime::emit_syscall("rt_sigprocmask").words[..], [movz(X8, 135, 0), svc(0), RET]);
 }
 
 #[test]
@@ -614,12 +629,12 @@ fn each_record_lock_has_darwins_command() {
 #[test]
 fn the_clock_that_linux_names_is_the_one_that_darwin_reads() {
     assert_eq!(darwin_value(Translated::Clock, 0), 0); // REALTIME
-    assert_eq!(darwin_value(Translated::Clock, 1), 6); // MONOTONIC
+    assert_eq!(darwin_value(Translated::Clock, 1), 8); // MONOTONIC
     assert_eq!(darwin_value(Translated::Clock, 2), 12); // PROCESS_CPUTIME_ID
     assert_eq!(darwin_value(Translated::Clock, 3), 16); // THREAD_CPUTIME_ID
-    assert_eq!(darwin_value(Translated::Clock, 4), 4); // MONOTONIC_RAW
+    assert_eq!(darwin_value(Translated::Clock, 4), 8); // MONOTONIC_RAW
     assert_eq!(darwin_value(Translated::Clock, 5), 0); // REALTIME_COARSE
-    assert_eq!(darwin_value(Translated::Clock, 6), 6); // MONOTONIC_COARSE
+    assert_eq!(darwin_value(Translated::Clock, 6), 8); // MONOTONIC_COARSE
     assert_eq!(darwin_value(Translated::Clock, 7), 6); // BOOTTIME
 }
 
@@ -744,6 +759,7 @@ fn the_clock_routine_translates_and_checks_the_int_that_comes_back() {
     let b = emit_syscall("clock_gettime");
     assert!(b.failure().is_none());
     assert!(has_word(&b, cmp_imm(X0, 1)));
+    assert!(has_word(&b, movz(X0, 8, 0)));
     assert!(has_word(&b, movz(X0, 6, 0)));
     assert!(has_word(&b, cmp_imm(X0, 7)));
     assert!(has_word(&b, movz(X0, NO_SUCH_NUMBER, 0)));
@@ -2866,6 +2882,89 @@ fn entry_adapter(is_linux: bool, short_branches: bool) -> CodeBuf {
     emit_export_trampoline(&crossing, OWN, target, &mut types, is_linux, short_branches).unwrap()
 }
 
+#[test]
+fn macho_file_fields_preserve_the_full_unsigned_range() {
+    use crate::macho::file_field;
+    assert_eq!(file_field(0).unwrap(), 0);
+    assert_eq!(file_field(0xFFFF_FFFF).unwrap(), 0xFFFF_FFFFu32);
+    assert!(file_field(0x1_0000_0000).is_err());
+    assert!(file_field(u64::MAX).is_err());
+}
+
+#[test]
+fn each_macho_file_offset_is_checked() {
+    use crate::macho::{build_fixups, command_size, emit_executable, file_field, LayoutOffsets, PAGE_SIZE};
+    const END: u64 = 1 << 32;
+    let good = LayoutOffsets::compute(1, 0, 4, 0, 0, 0, 0);
+    // The dylib command follows every offset check but precedes allocation and padding.
+    // If a check is lost, fail with a different error instead of writing 4 GiB.
+    let mut path = String::new();
+    for _ in 0..PAGE_SIZE {
+        path.push('a');
+    }
+    let error = |layout: LayoutOffsets| {
+        emit_executable(layout, layout.text_start, &[91], &[], &[192, 3, 95, 214], &[], &[], Some(&path)).unwrap_err()
+    };
+    let wide = file_field(END).unwrap_err();
+    let long = command_size(25, path.len()).unwrap_err();
+    assert!(wide != long);
+    assert_eq!(error(good), long);
+    assert_eq!(error(LayoutOffsets { pointers_start: END, ..good }), wide);
+    assert_eq!(error(LayoutOffsets { text_start: END, ..good }), wide);
+    assert_eq!(error(LayoutOffsets { imports_start: END, ..good }), wide);
+    assert_eq!(error(LayoutOffsets { data_start: END, ..good }), wide);
+
+    // Fixups, eight bytes of exports, eight bytes of strings, then the signature.
+    // Each in turn is the first to start at 2^32.
+    let fixups = build_fixups(&[], good.imports_start).len() as u64;
+    for before in [0, fixups, fixups + 8, fixups + 16] {
+        assert_eq!(error(LayoutOffsets { bss_start: END - before, ..good }), wide);
+    }
+}
+
+#[test]
+fn file_page_counts_include_only_a_partial_last_page_when_needed() {
+    use crate::sha256::{code_pages, signature_size};
+    assert_eq!(code_pages(0), 0);
+    assert_eq!(code_pages(1), 1);
+    assert_eq!(code_pages(16383), 1);
+    assert_eq!(code_pages(16384), 1);
+    assert_eq!(code_pages(16385), 2);
+    assert_eq!(code_pages(u32::MAX), 262144);
+    assert_eq!(signature_size(0), 128);
+    assert_eq!(signature_size(16384), 160);
+    assert_eq!(signature_size(16385), 192);
+    assert_eq!(signature_size(u32::MAX), 8388736);
+}
+
+#[test]
+fn the_signature_records_the_last_partial_page() {
+    use crate::sha256::{build_code_signature, sha256, signature_size};
+    for (limit, pages) in [(0u32, 0u32), (1, 1), (16383, 1), (16384, 1), (16385, 2), (32768, 2), (32769, 3)] {
+        // Distinguish equal-sized pages and leave a sentinel beyond the signed prefix.
+        let mut input = vec![91u8; limit as usize + 1];
+        for page in 0..pages as usize {
+            input[page * 16384] = if page == 0 { 1 } else if page == 1 { 2 } else { 3 };
+        }
+        input[limit as usize] = 255;
+        let bytes = build_code_signature(&input, limit, 0);
+        let field = |i: usize| u32::from_be_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
+        assert_eq!(bytes.len() as u64, signature_size(limit));
+        assert_eq!(field(4), 115 + pages * 32);
+        assert_eq!(field(24), 95 + pages * 32);
+        assert_eq!(field(36), 95);
+        assert_eq!(field(48), pages);
+        assert_eq!(field(52), limit);
+        for page in 0..pages as usize {
+            let start = page * 16384;
+            let digest = sha256(&input[start..(start + 16384).min(limit as usize)]);
+            let slot = 115 + page * 32;
+            assert_eq!(&bytes[slot..slot + 32], &digest[..]);
+        }
+        assert!(bytes[field(4) as usize..].iter().all(|b| *b == 0));
+    }
+}
+
 /// The instructions that find the image come after those that take the offer of the limit out of X16 and X17, and only
 /// where the calls are long.
 #[test]
@@ -3276,5 +3375,175 @@ fn a_packed_mask_reads_the_second_word_of_a_local() {
     assert_eq!(loads.len(), 128);
     for i in 0..128 {
         assert_eq!(loads[i], if i < 64 { passed[0] } else { passed[0] - 8 });
+    }
+}
+
+fn check_wide_mask(reduce: bool) {
+    use mir::{Mask, VectorOp};
+    let ty = Ty::Int(IntTy::U128);
+    let terms = [Term::FixedSimd(ty, 1), Term::FixedSimd(Ty::Bool, 1)];
+    let vars = [Ty::Term(0), Ty::Term(1), Ty::Int(IntTy::U64)];
+    let mut body = BodyBuf::new();
+    let high = Operand::WideConstant(ty, 1u128 << 127);
+    body.push(&Statement::Vector(0, VectorOp::Reinterpret(high)));
+    if reduce {
+        body.push(&Statement::Vector(2, VectorOp::ToBitmask(Operand::Copy(0))));
+    } else {
+        body.push(&Statement::Vector(1, VectorOp::ToBools(Mask::TopBits(Operand::Copy(0)))));
+    }
+    match compiled(&terms, &vars, &body, false) {
+        Err(note) => assert!(note.contains("unsupported mask lane width")),
+        Ok(_) => panic!("accepted a mask shift outside the register"),
+    }
+}
+
+#[test]
+fn to_bitmask_rejects_a_128_bit_lane() {
+    check_wide_mask(true);
+}
+
+#[test]
+fn top_bits_rejects_a_128_bit_lane() {
+    check_wide_mask(false);
+}
+
+#[test]
+fn internal_stack_arguments_reach_the_same_slot_from_either_side() {
+    use crate::emit::stack_argument_offset;
+    for (index, expected) in [(6, 0i64), (7, 8), (4102, 32768), (u32::MAX, 34359738312)] {
+        assert_eq!(stack_argument_offset(index, false), expected);
+        assert_eq!(stack_argument_offset(index, true), expected + 16);
+    }
+}
+
+fn has_adjacent_words(code: &CodeBuf, first: u32, second: u32) -> bool {
+    for i in 1..code.words.len() {
+        if code.words[i - 1] == first && code.words[i] == second {
+            return true;
+        }
+    }
+    false
+}
+
+#[test]
+fn the_seventh_and_eighth_arguments_cross_the_frame_record() {
+    let mut args = [Operand::Constant(WORD, 9); 8];
+    args[6] = Operand::Constant(WORD, 19);
+    args[7] = Operand::Constant(WORD, 23);
+    let mut call = BodyBuf::new();
+    let callee = FunctionRef::Function(ItemId::root("callee"), List::empty());
+    call.push(&Statement::Call(0, callee, List::new(&args)));
+    let caller = compiled(&[], &[Ty::Unit], &call, false).unwrap();
+    let body = BodyBuf::new();
+    let params = [WORD; 8];
+    let function = Function {
+        generics: Generics { parameter_count: 0, terms: List::empty() },
+        parameters: List::new(&params),
+        result: Ty::Unit,
+        variables: List::empty(),
+        entry: Entry::Start,
+        body: body.as_body(),
+    };
+    let items = ItemMap::new(CompilationConfig::default());
+    let code = compile_function(
+        &mut Types::new(&items), &function, &[], &mut Interner::new(), &HashSet::new(), false, false, false,
+        items.limits(),
+    ).unwrap();
+    for (slot, value) in [(0, 19), (1, 23)] {
+        assert!(has_adjacent_words(&caller, movz(X9, value, 0), str_uoff(Width::B64, X9, SP, slot)));
+    }
+    // The empty body never reads a home, so promotion removes the stores and leaves the two loads together.
+    assert!(has_adjacent_words(&code, ldr_uoff(Width::B64, X11, FP, 2), ldr_uoff(Width::B64, X11, FP, 3)));
+}
+
+#[test]
+fn a_byte_displacement_checks_the_offset_and_the_sum() {
+    use crate::emit::byte_offset;
+    assert_eq!(byte_offset(-16, 8).unwrap(), -8);
+    assert_eq!(byte_offset(-16, 16).unwrap(), 0);
+    assert_eq!(byte_offset(i64::MIN, i64::MAX as u64).unwrap(), -1);
+    assert_eq!(byte_offset(1, (i64::MAX - 1) as u64).unwrap(), i64::MAX);
+    assert!(byte_offset(1, i64::MAX as u64).is_err());
+    assert!(byte_offset(-1, 1u64 << 63).is_err());
+    assert!(byte_offset(0, u64::MAX).is_err());
+}
+
+#[test]
+fn frame_depths_have_a_signed_displacement() {
+    use crate::emit::neg_off;
+    assert_eq!(neg_off(0), 0);
+    assert_eq!(neg_off(16), -16);
+    assert_eq!(neg_off(1u64 << 63), i64::MIN);
+    assert_eq!(neg_off((1u64 << 63) + 1), i64::MAX);
+    assert_eq!(neg_off(u64::MAX), 1);
+}
+
+#[test]
+fn readlink_compares_each_byte_including_the_terminator() {
+    let code = emit_syscall("readlink");
+    assert!(code.failure().is_none());
+    let path = b"/proc/self/exe\0";
+    assert_eq!(code.words[2], cmp_imm(X3, 15));
+    for (i, &byte) in path.iter().enumerate() {
+        assert_eq!(code.words[4 + i * 3], ldr_uoff(Width::B8, X9, X0, i as u32));
+        assert_eq!(code.words[5 + i * 3], cmp_imm(X9, byte as u32));
+    }
+}
+
+fn elf_u32(bytes: &[u8], i: usize) -> u32 {
+    u32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]])
+}
+
+#[test]
+fn elf_symbols_count_the_null_entry_and_point_at_their_own_names() {
+    use crate::linux_elf::{compute_dynamic_layout, dynamic_symbol_count};
+    assert_eq!(dynamic_symbol_count(0).unwrap(), 1);
+    assert_eq!(dynamic_symbol_count((u32::MAX - 1) as usize).unwrap(), u32::MAX);
+    let mut long = String::new();
+    for _ in 0..260 {
+        long.push_str("a");
+    }
+    let names = [long, String::from("exit")];
+    let (_, plan) = compute_dynamic_layout(0, 0, 4, 0, 0, 0, &names, None, None).unwrap();
+    assert_eq!(elf_u32(&plan.hash_bytes, 4), 3);
+    assert_eq!(plan.dynsym_bytes.len(), 3 * 24);
+    assert_eq!(elf_u32(&plan.dynsym_bytes, 0), 0);
+    let first = elf_u32(&plan.dynsym_bytes, 24) as usize;
+    let second = elf_u32(&plan.dynsym_bytes, 48) as usize;
+    assert_eq!(second, first + 261);
+    assert_eq!(&plan.dynstr_bytes[first..second - 1], names[0].as_bytes());
+    assert_eq!(plan.dynstr_bytes[second - 1], 0);
+    assert_eq!(&plan.dynstr_bytes[second..], b"exit\0");
+}
+
+#[test]
+fn elf_fields_report_overflow() {
+    use crate::linux_elf::{dynamic_symbol_count, symbol_name_offset};
+    let limit = u32::MAX as usize;
+    assert_eq!(symbol_name_offset(limit).unwrap(), u32::MAX);
+    assert!(dynamic_symbol_count(limit).is_err());
+    if usize::MAX > limit {
+        assert!(symbol_name_offset(limit.wrapping_add(1)).is_err());
+    }
+}
+
+#[test]
+fn the_export_trampoline_places_two_words_at_the_callers_sp() {
+    // C passes eight words in registers. Rattle takes the last two at SP and SP+8.
+    for is_linux in [false, true] {
+        let items = ItemMap::new(CompilationConfig::new(128));
+        let mut types = Types::new(&items);
+        let bytes = crossing_bytes(ItemId::from_bits(1), ENTRY, &[WORD; 8]);
+        let crossing = Crossing::from_bytes(&bytes).unwrap();
+        let target = ItemKey { kind: KIND_FUNCTION, id: 0, extra: 0 };
+        let code = emit_export_trampoline(&crossing, OWN, target, &mut types, is_linux, true).unwrap();
+        // STR X10, [SP, #imm12 * 8]. Decode independently of the emitter.
+        let mut offsets = Vec::new();
+        for &word in &code.words {
+            if word & 0xFFC003FF == 0xF90003EA {
+                offsets.push(((word >> 10) & 4095) * 8);
+            }
+        }
+        assert_eq!(offsets[..], [0, 8]);
     }
 }

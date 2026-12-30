@@ -1,0 +1,228 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A round links again with types that it makes from canonical ones. It keeps those it made, and the tables of
+-- each trait.
+from RattleGenerated.Prelude use ThisTarget, ⊤
+mod Relinking {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+use Rattle.arm64_macos.crate.needs {𝓁} as goal
+from Rattle.arm64_macos.crate.proofs.Interner {𝓁} use found
+from Rattle.arm64_macos.crate.proofs.Linking {𝓁} use OwnsRows, Tables, each_assigned, each_same, joined, number_keys, rows_learn
+from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher
+from Rattle.layout.specs.Interpreting use Known, Learns, Owns
+from Rattle.layout.specs.Lemmas.Lists use each_with_last
+from Rattle.layout.types use concrete-Concrete as Concrete
+from RattleUsable.Conditions use Each
+from std.List use List
+from std.Logic use inl, inr
+from std.Path use refl
+
+abbrev OwnsMade : Known → List (ℕ × Concrete) → Type 0
+OwnsMade types made = Each (λ row. Owns types row.1) made
+
+made_learn : (old new : Known) → Learns old new (λ _. ⊤) → (made : List (ℕ × Concrete)) → OwnsMade old made → OwnsMade new made
+made_learn old new learns made all row at = learns.owns row.1 (all row at)
+
+list_learn : (old new : Known) → Learns old new (λ _. ⊤) → (list : List Concrete) → Each (Owns old) list → Each (Owns new) list
+list_learn old new learns list all ty at = learns.owns ty (all ty at)
+
+abbrev Round : Known → List (ℕ × Concrete) → Tables → Type 0
+Round types made witnesses = record {
+  canon : OwnsMade types made;
+  witnesses : OwnsRows types witnesses;
+}
+
+round_learns : (old new : Known) → Learns old new (λ _. ⊤) → (made : List (ℕ × Concrete)) (witnesses : Tables)
+    → Round old made witnesses → Round new made witnesses
+round_learns old new learns made witnesses round = record {
+  canon = made_learn old new learns made round.canon;
+  witnesses = rows_learn old new learns witnesses round.witnesses;
+}
+
+-- ---- One canonical type
+
+pub incremental-impl-CanonTypes-to_concrete-returns-in-Some-clause-owned :
+    goal.incremental-impl-CanonTypes-to_concrete-returns-in-Some-clause-owned-goal
+incremental-impl-CanonTypes-to_concrete-returns-in-Some-clause-owned known =
+    let hit = rw known.in-Some.is at (known.get.ensures.value default_hasher) in
+    rw known.end-types (found (Owns known.args.types.old) _ _ _ known.requires hit)
+
+pub incremental-impl-CanonTypes-to_concrete-returns-in_err-env-clause-kept :
+    goal.incremental-impl-CanonTypes-to_concrete-returns-in_err-env-clause-kept-goal
+incremental-impl-CanonTypes-to_concrete-returns-in_err-env-clause-kept known =
+    rw known.end-to_c (made_learn known.args.types.old known.args.types.new grind_qf _ known.requires)
+
+pub incremental-impl-CanonTypes-to_concrete-loop-cid-preserved :
+    goal.incremental-impl-CanonTypes-to_concrete-loop-cid-preserved-goal
+incremental-impl-CanonTypes-to_concrete-loop-cid-preserved known types kept env =
+    let was = known.loop-cid.invariant types kept env in
+    elim known.after-match-lookup.branch [
+      | inl way ↦
+          let owned = rw way.in-Ok.is at (known.lookup.ensures.known _ env) in
+          let stored = (way.insert.ensures.value default_hasher).1 in
+          rw way.to_c-is (each_assigned (Owns types) number_keys _ _ _ _ stored was owned)
+      | inr way ↦ rw way.to_c-is was
+    ]
+
+pub incremental-impl-CanonTypes-to_concrete-returns-clause-kept :
+    goal.incremental-impl-CanonTypes-to_concrete-returns-clause-kept-goal
+incremental-impl-CanonTypes-to_concrete-returns-clause-kept known =
+    let new = known.args.types.new in
+    let kept = made_learn known.args.types.old new grind_qf _ known.requires in
+    rw known.end-to_c (known.loop-cid.invariant new kept grind_qf)
+
+-- ---- The tables of a trait
+
+pub incremental-impl-Arm64Incremental-link_round-loop-known-init :
+    goal.incremental-impl-Arm64Incremental-link_round-loop-known-init-goal
+incremental-impl-Arm64Incremental-link_round-loop-known-init known =
+    let types = known.loop-trait_bits-then-wi-len.types in
+    let was = known.loop-trait_bits-then-wi-len.invariant in
+    let entry = known.entry.ensures in
+    let before : OwnsRows types known.entry.result.map.old =
+        each_same (Each (Owns types)) number_keys _ _ (entry.same default_hasher) was.witnesses in
+    let (gives, made) = known.or_insert_with-known.ensures.value default_hasher _ entry.is_for in
+    record {
+      learns = grind_qf;
+      canon = was.canon;
+      known = joined types _ before _ _ refl _ gives.if_present (λ absent. (made absent).lower);
+    }
+
+pub incremental-impl-Arm64Incremental-link_round-loop-known-preserved :
+    goal.incremental-impl-Arm64Incremental-link_round-loop-known-preserved-goal
+incremental-impl-Arm64Incremental-link_round-loop-known-preserved known =
+    let was = known.loop-known.invariant in
+    let old = known.loop-known.types in
+    let new = known.borrow-to_concrete.new in
+    let made = known.to_concrete.ensures in
+    record {
+      learns = grind_qf only (was.learns, made.learns);
+      canon = made.kept;
+      known = rw known.push-then-wi-len.ensures.value
+        (each_with_last _ _ _ (list_learn old new made.learns _ was.known) (rw known.in_ok-to_concrete.is at made.owned));
+    }
+
+pub incremental-impl-Arm64Incremental-link_round-loop-trait_bits-then-wi-len-preserved-2 :
+    goal.incremental-impl-Arm64Incremental-link_round-loop-trait_bits-then-wi-len-preserved-2-goal
+incremental-impl-Arm64Incremental-link_round-loop-trait_bits-then-wi-len-preserved-2 known =
+    let old = known.loop-trait_bits-then-wi-len.types in
+    let new = known.loop-known.types in
+    let was = known.loop-trait_bits-then-wi-len.invariant in
+    let filled = known.loop-known.invariant in
+    let entry = known.entry.ensures in
+    let before : OwnsRows new known.entry.result.map.old =
+        each_same (Each (Owns new)) number_keys _ _ (entry.same default_hasher)
+          (rows_learn old new filled.learns _ was.witnesses) in
+    let gives = (known.or_insert_with-known.ensures.value default_hasher _ entry.is_for).0 in
+    let last : Each (Owns new) known.or_insert_with-known.result.new =
+        elim known.after-loop-known.branch [
+          | inl way ↦ rw way.end-known filled.known
+          | inr way ↦ rw way.end-known filled.known
+        ] in
+    record {
+      canon = filled.canon;
+      witnesses = rw entry.writes_back (each_assigned (Each (Owns new)) number_keys _ _ _ _ gives.assigns before last);
+    }
+
+-- ---- A target's code or data
+
+pub incremental-impl-Arm64Incremental-link_round-loop-aid-preserved :
+    goal.incremental-impl-Arm64Incremental-link_round-loop-aid-preserved-goal
+incremental-impl-Arm64Incremental-link_round-loop-aid-preserved known =
+    let was = known.loop-aid.invariant in
+    let old = known.loop-aid.types in
+    let new = known.borrow-to_concrete-then-not-is_hit.new in
+    let made = known.to_concrete-then-not-is_hit.ensures in
+    record {
+      canon = made.kept;
+      args = rw known.push-then-not-is_hit.ensures.value
+        (each_with_last _ _ _ (list_learn old new made.learns _ was.args) (rw known.in_ok-to_concrete-2.is at made.owned));
+      witnesses = rows_learn old new made.learns _ was.witnesses;
+    }
+
+pub incremental-impl-Arm64Incremental-link_round-loop-wi-preserved :
+    goal.incremental-impl-Arm64Incremental-link_round-loop-wi-preserved-goal
+incremental-impl-Arm64Incremental-link_round-loop-wi-preserved known =
+    let first : Round known.if-wi-len.types known.if-wi-len.canon_to_c known.if-wi-len.witnesses =
+        elim known.if-wi-len.branch [
+          | inl way ↦ rw (way.types-is, way.canon_to_c-is, way.witnesses-is) way.loop-trait_bits-then-wi-len.invariant
+          | inr way ↦ rw (way.types-is, way.canon_to_c-is, way.witnesses-is) known.loop-wi.invariant
+        ] in
+    let learns : Learns known.if-wi-len.types known.if-not-is_hit-in-Static.types (λ _. ⊤) =
+        elim known.if-not-is_hit-in-Static.branch [ inl way ↦ grind_qf | inr way ↦ grind_qf ] in
+    round_learns _ _ learns _ _ first
+
+pub incremental-impl-Arm64Incremental-link_round-loop-wi-preserved-2 :
+    goal.incremental-impl-Arm64Incremental-link_round-loop-wi-preserved-2-goal
+incremental-impl-Arm64Incremental-link_round-loop-wi-preserved-2 known =
+    let first : Round known.if-wi-len.types known.if-wi-len.canon_to_c known.if-wi-len.witnesses =
+        elim known.if-wi-len.branch [
+          | inl way ↦ rw (way.types-is, way.canon_to_c-is, way.witnesses-is) way.loop-trait_bits-then-wi-len.invariant
+          | inr way ↦ rw (way.types-is, way.canon_to_c-is, way.witnesses-is) known.loop-wi.invariant
+        ] in
+    let learns : Learns known.if-wi-len.types known.if-not-contains_key-then-matches-2.types (λ _. ⊤) =
+        elim known.if-not-contains_key-then-matches-2.branch [ inl way ↦ grind_qf | inr way ↦ grind_qf ] in
+    round_learns _ _ learns _ _ first
+
+pub incremental-impl-Arm64Incremental-link_round-loop-wi-preserved-3 :
+    goal.incremental-impl-Arm64Incremental-link_round-loop-wi-preserved-3-goal
+incremental-impl-Arm64Incremental-link_round-loop-wi-preserved-3 known =
+    let first : Round known.if-wi-len.types known.if-wi-len.canon_to_c known.if-wi-len.witnesses =
+        elim known.if-wi-len.branch [
+          | inl way ↦ rw (way.types-is, way.canon_to_c-is, way.witnesses-is) way.loop-trait_bits-then-wi-len.invariant
+          | inr way ↦ rw (way.types-is, way.canon_to_c-is, way.witnesses-is) known.loop-wi.invariant
+        ] in
+    let learns : Learns known.if-wi-len.types known.if-not-contains_key-then-matches-3.types (λ _. ⊤) =
+        elim known.if-not-contains_key-then-matches-3.branch [ inl way ↦ grind_qf | inr way ↦ grind_qf ] in
+    round_learns _ _ learns _ _ first
+
+pub incremental-impl-Arm64Incremental-link_round-loop-wi-preserved-5 :
+    goal.incremental-impl-Arm64Incremental-link_round-loop-wi-preserved-5-goal
+incremental-impl-Arm64Incremental-link_round-loop-wi-preserved-5 known =
+    let old = known.if-wi-len.types in
+    let first : Round known.if-wi-len.types known.if-wi-len.canon_to_c known.if-wi-len.witnesses =
+        elim known.if-wi-len.branch [
+          | inl way ↦ rw (way.types-is, way.canon_to_c-is, way.witnesses-is) way.loop-trait_bits-then-wi-len.invariant
+          | inr way ↦ rw (way.types-is, way.canon_to_c-is, way.witnesses-is) known.loop-wi.invariant
+        ] in
+    elim known.after-match-target.branch [
+      | inl way ↦ rw (way.types-is, way.canon_to_c-is, way.witnesses-is) (elim way.if-not-is_hit.branch [
+          | inl code ↦
+              let was = code.loop-aid.invariant in
+              let compiled = code.compile_function-buf.ensures in
+              let new = code.borrow-compile_function.new in
+              rw (code.types-is, code.canon_to_c-is, code.witnesses-is) record {
+                canon = made_learn code.loop-aid.types new compiled.learns _ was.canon;
+                witnesses = rw (code.take-witnesses-then-not-is_hit.ensures.taken, compiled.same, code.take-witnesses.ensures.taken)
+                  (rows_learn code.loop-aid.types new compiled.learns _ was.witnesses);
+              }
+          | inr hit ↦ rw (hit.types-is, hit.canon_to_c-is, hit.witnesses-is) first
+        ])
+      | inr (inl way) ↦ rw (way.types-is, way.canon_to_c-is, way.witnesses-is) first
+      | inr (inr (inl way)) ↦ rw (way.types-is, way.canon_to_c-is, way.witnesses-is) (elim way.if-not-is_hit-in-Table.branch [
+          | inl table ↦
+              let new = table.borrow-encode_table.new in
+              let made = table.to_concrete-concrete.ensures in
+              let learns : Learns old new (λ _. ⊤) = grind_qf only (made.learns, table.encode_table-enc.ensures.learns) in
+              rw (table.types-is, table.canon_to_c-is) record {
+                canon = made_learn _ new table.encode_table-enc.ensures.learns _ made.kept;
+                witnesses = rows_learn old new learns _ first.witnesses;
+              }
+          | inr hit ↦ rw (hit.types-is, hit.canon_to_c-is) first
+        ])
+      | inr (inr (inr (inl way))) ↦
+          let learns : Learns old way.if-not-is_hit-in-Static.types (λ _. ⊤) =
+              elim way.if-not-is_hit-in-Static.branch [ inl new ↦ grind_qf | inr same ↦ grind_qf ] in
+          rw (way.types-is, way.canon_to_c-is, way.witnesses-is) (round_learns old _ learns _ _ first)
+      | inr (inr (inr (inr (inl way)))) ↦
+          let learns : Learns old way.if-not-is_hit-in-Local.types (λ _. ⊤) =
+              elim way.if-not-is_hit-in-Local.branch [ inl new ↦ grind_qf | inr same ↦ grind_qf ] in
+          rw (way.types-is, way.canon_to_c-is, way.witnesses-is) (round_learns old _ learns _ _ first)
+      | inr (inr (inr (inr (inr (inl way))))) ↦ rw (way.types-is, way.canon_to_c-is, way.witnesses-is) first
+      | inr (inr (inr (inr (inr (inr (inl way)))))) ↦ rw (way.types-is, way.canon_to_c-is, way.witnesses-is) first
+      | inr (inr (inr (inr (inr (inr (inr way)))))) ↦
+          let learns : Learns old way.if-not-contains_key-2.types (λ _. ⊤) =
+              elim way.if-not-contains_key-2.branch [ inl new ↦ grind_qf | inr same ↦ grind_qf ] in
+          rw (way.types-is, way.canon_to_c-is, way.witnesses-is) (round_learns old _ learns _ _ first)
+    ]

@@ -6,10 +6,13 @@ mod Statements {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.arm64_macos.crate.needs {𝓁} as goal
 from Rattle.arm64_macos.crate.proofs.Adapters {𝓁} use keeps_all
 from Rattle.arm64_macos.crate.proofs.Intrinsic {𝓁} use kept_ready
+from Rattle.arm64_macos.crate.proofs.Keeping {𝓁} use chain, then_grown, unchanged
 from Rattle.arm64_macos.crate.proofs.Lanes {𝓁} use start
+from Rattle.arm64_macos.specs use Keeps
 from Rattle.layout.specs.Interpreting use Learns
 from RattleLanguage.Proofs.Usable.Lists use each_rest
 from std.List use ◌∷◌
+from std.Logic use inl, inr
 from std.Path use refl, ◌≡◌
 
 pub emit-impl-FnCtx-a-b-emit_assign-scalar_ty_of-st-requires :
@@ -99,33 +102,85 @@ emit-impl-FnCtx-a-b-emit_statement-write_operand_to-in-Some-requires-clause-read
 pub emit-impl-FnCtx-a-b-emit_statement-loop-ai-preserved :
     goal.emit-impl-FnCtx-a-b-emit_statement-loop-ai-preserved-goal
 emit-impl-FnCtx-a-b-emit_statement-loop-ai-preserved known =
+    let start = known.args.self.old in
+    let now = known.loop-ai.self in
+    let types = known.borrow-argument_below.new in
+    let wide = record now { types = record now.types { old = types } } in
+    let after = known.after-match-slot.self in
+    let more : Keeps wide after = elim known.after-match-slot.branch [
+      | inl way ↦ rw way.self-is way.write_operand_to-in-Some.ensures.keeps
+      | inr way ↦ rw way.self-is (unchanged wide)
+    ] in
+    let keeps = chain start wide after
+          (then_grown start now types known.loop-ai.invariant.keeps known.argument_below-slot.ensures.learns) more in
     record {
-      keeps = grind_qf;
-      ready = kept_ready known.args.self.old known.after-match-slot.self grind_qf known.requires.ready;
+      keeps = keeps;
+      ready = kept_ready start after keeps known.requires.ready;
     }
 
 pub emit-impl-FnCtx-a-b-emit_statement-loop-ai-in-Call-init :
     goal.emit-impl-FnCtx-a-b-emit_statement-loop-ai-in-Call-init-goal
 emit-impl-FnCtx-a-b-emit_statement-loop-ai-in-Call-init known =
+    let start = known.args.self.old in
+    let after = known.borrow-resolve_callee.new in
+    let keeps = chain start known.loop-ai.self after known.loop-ai.invariant.keeps
+          known.resolve_callee-direct.ensures.keeps in
     record {
-      keeps = grind_qf;
-      ready = kept_ready known.args.self.old known.borrow-resolve_callee.new grind_qf known.requires.ready;
+      keeps = keeps;
+      ready = kept_ready start after keeps known.requires.ready;
     }
 
 pub emit-impl-FnCtx-a-b-emit_statement-loop-ai-in-Call-preserved :
     goal.emit-impl-FnCtx-a-b-emit_statement-loop-ai-in-Call-preserved-goal
 emit-impl-FnCtx-a-b-emit_statement-loop-ai-in-Call-preserved known =
+    let start = known.args.self.old in
+    let now = known.loop-ai-in-Call.self in
+    let types = known.borrow-is_word_type.new in
+    let wide = record now { types = record now.types { old = types } } in
+    let after = known.if-is_word_type.self in
+    let more : Keeps wide after = elim known.if-is_word_type.branch [
+      | inl way ↦ rw way.self-is way.load_word-then-is_word_type.ensures.keeps
+      | inr way ↦ rw way.self-is (unchanged wide)
+    ] in
+    let keeps = chain start wide after
+          (then_grown start now types known.loop-ai-in-Call.invariant.keeps known.is_word_type.ensures.learns) more in
     record {
-      keeps = grind_qf;
-      ready = kept_ready known.args.self.old known.if-is_word_type.self grind_qf known.requires.ready;
+      keeps = keeps;
+      ready = kept_ready start after keeps known.requires.ready;
     }
+
+pub emit-impl-FnCtx-a-b-emit_statement-returns-in_err-index-clause-keeps :
+    goal.emit-impl-FnCtx-a-b-emit_statement-returns-in_err-index-clause-keeps-goal
+emit-impl-FnCtx-a-b-emit_statement-returns-in_err-index-clause-keeps known =
+    let start = known.args.self.old in
+    let now = known.loop-ai-in-Call.self in
+    let types = known.borrow-is_word_type.new in
+    let wide = record now { types = record now.types { old = types } } in
+    let after = known.if-is_word_type.self in
+    let more : Keeps wide after = elim known.if-is_word_type.branch [
+      | inl way ↦ rw way.self-is way.load_word-then-is_word_type.ensures.keeps
+      | inr way ↦ rw way.self-is (unchanged wide)
+    ] in
+    rw known.end-self (chain start wide after
+      (then_grown start now types known.loop-ai-in-Call.invariant.keeps known.is_word_type.ensures.learns) more)
 
 pub emit-impl-FnCtx-a-b-emit_statement-loop-ai-in-Call-2-preserved :
     goal.emit-impl-FnCtx-a-b-emit_statement-loop-ai-in-Call-2-preserved-goal
 emit-impl-FnCtx-a-b-emit_statement-loop-ai-in-Call-2-preserved known =
+    let start = known.args.self.old in
+    let now = known.loop-ai-in-Call-2.self in
+    let types = known.borrow-is_word_type-in-Call.new in
+    let wide = record now { types = record now.types { old = types } } in
+    let after = known.if-is_word_type-in-Call.self in
+    let more : Keeps wide after = elim known.if-is_word_type-in-Call.branch [
+      | inl way ↦ rw way.self-is way.load_word-then-is_word_type-2.ensures.keeps
+      | inr way ↦ rw way.self-is (unchanged wide)
+    ] in
+    let keeps = chain start wide after
+          (then_grown start now types known.loop-ai-in-Call-2.invariant.keeps known.is_word_type-in-Call.ensures.learns) more in
     record {
-      keeps = grind_qf;
-      ready = kept_ready known.args.self.old known.if-is_word_type-in-Call.self grind_qf known.requires.ready;
+      keeps = keeps;
+      ready = kept_ready start after keeps known.requires.ready;
     }
 
 pub emit-impl-FnCtx-a-b-emit_statement-loop-witness-init :
@@ -138,6 +193,14 @@ emit-impl-FnCtx-a-b-emit_statement-loop-witness-init known =
       env = grind_qf;
       remaining = rw (known.into_iter.ensures.value, known.witnesses_of.ensures.types, known.load_generic_table.ensures.same) owned;
     }
+
+pub emit-impl-FnCtx-a-b-emit_statement-unless_table-requires-clause-witness_owned :
+    goal.emit-impl-FnCtx-a-b-emit_statement-unless_table-requires-clause-witness_owned-goal
+emit-impl-FnCtx-a-b-emit_statement-unless_table-requires-clause-witness_owned known =
+    let step : known.loop-witness.witness-iterator ≡ known.in-Some-next-2.field-0 ∷ known.borrow-next-else-warg.new =
+          rw known.in-Some-next-2.is at known.next-else-warg.ensures.value.lower in
+    let owned = rw step at known.loop-witness.invariant.remaining in
+    owned _ (0, refl)
 
 pub emit-impl-FnCtx-a-b-emit_statement-emit_read_constant-outcome-requires :
     goal.emit-impl-FnCtx-a-b-emit_statement-emit_read_constant-outcome-requires-goal

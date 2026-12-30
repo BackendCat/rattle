@@ -20,7 +20,7 @@ from std.Option use some
 from std.Path use refl, ◌≡◌
 
 mod _ {A : Type 0} (P : A → Type 0) (test : ℕ → Bool) where
-  found : (items : List (ℕ × A)) (value : A)
+  pub found : (items : List (ℕ × A)) (value : A)
       → Each (λ row. P row.1) items
       → some value ≡ value_of test items
       → P value

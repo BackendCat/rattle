@@ -981,7 +981,7 @@ fn emit_program(
                 &linux_imports,
                 active_linux_lib,
                 dynamic_linker,
-            );
+            )?;
             linux_dyn_plan = Some(plan);
             l
         } else {

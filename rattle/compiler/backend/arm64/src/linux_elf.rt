@@ -13,6 +13,8 @@
 //!   eager `R_AARCH64_RELATIVE` + `R_AARCH64_GLOB_DAT` binding via `.rela.dyn` and `.got`
 //!   (zero PLT stubs needed), `DT_NEEDED`, and `DT_RUNPATH`.
 
+ghost { from RattleLemmas.Results use IfOk, IfErr };
+
 use crate::macho::LayoutOffsets;
 use crate::sha256;
 
@@ -361,6 +363,28 @@ pub fn compute_layout(
     }
 }
 
+/// ELF symbol zero is reserved. The chain count includes that entry.
+pub(crate) fn dynamic_symbol_count(imports: usize) -> Result<u32, String>
+    ensures count { IfOk result λ it. it ≡ imports + 1 }
+    ensures refused { IfErr result λ why. (imports < 4294967295) → ⊥ }
+{
+    if imports >= u32::MAX as usize {
+        return Err(String::from("arm64: too many ELF dynamic symbols"));
+    }
+    Ok((imports as u32) + 1)
+}
+
+/// ELF64 st_name is a 32-bit byte offset into the string table.
+pub(crate) fn symbol_name_offset(bytes: usize) -> Result<u32, String>
+    ensures exact { IfOk result λ it. it ≡ bytes }
+    ensures refused { IfErr result λ why. (bytes ≤ 4294967295) → ⊥ }
+{
+    if bytes > u32::MAX as usize {
+        return Err(String::from("arm64: ELF symbol name offset exceeds 32 bits"));
+    }
+    Ok(bytes as u32)
+}
+
 /// Compute 64 KiB-aligned dynamic-PIE ELF64 layout offsets and dynamic tables.
 ///
 /// - Segment 0 (`PF_R`):      `[0 .. rodata_end)` containing Ehdr, 7 Phdrs, `.interp`, `.dynsym`, `.hash`, `.dynstr`, `.rela.dyn`, `.rodata`
@@ -377,7 +401,8 @@ pub fn compute_dynamic_layout(
     imports: &[String],
     foreign_lib: Option<&str>,
     dynamic_linker: Option<&str>,
-) -> (LayoutOffsets, DynamicPlan) {
+) -> Result<(LayoutOffsets, DynamicPlan), String> {
+    let count = dynamic_symbol_count(imports.len())?;
     let libc = detect_libc(dynamic_linker);
     let interp_str = dynamic_linker.unwrap_or(DEFAULT_INTERP_PATH);
     let mut interp_bytes: Vec<u8> = Vec::with_capacity(interp_str.len().wrapping_add(1));
@@ -414,7 +439,7 @@ pub fn compute_dynamic_layout(
     i = 0;
     while i < imports.len() {
         if let Some(sym) = imports.get(i) {
-            sym_name_offs.push(dynstr_bytes.len() as u32);
+            sym_name_offs.push(symbol_name_offset(dynstr_bytes.len())?);
             dynstr_bytes.extend_from_slice(sym.as_bytes());
             dynstr_bytes.push(0);
         }
@@ -422,7 +447,7 @@ pub fn compute_dynamic_layout(
     }
 
     // Build `.dynsym`: index 0 = STN_UNDEF, indices 1..=N = imported symbols
-    let sym_count = imports.len().wrapping_add(1);
+    let sym_count = count as usize;
     let mut dynsym_bytes: Vec<u8> = Vec::with_capacity(sym_count.wrapping_mul(SYM_SIZE as usize));
     i = 0;
     while i < SYM_SIZE as usize {
@@ -444,7 +469,7 @@ pub fn compute_dynamic_layout(
     // Build SysV `.hash` (nbucket=1, nchain=sym_count, all 0 since we export no symbols)
     let mut hash_bytes: Vec<u8> = Vec::with_capacity(sym_count.wrapping_add(3).wrapping_mul(4));
     push_u32(&mut hash_bytes, 1);
-    push_u32(&mut hash_bytes, sym_count as u32);
+    push_u32(&mut hash_bytes, count);
     push_u32(&mut hash_bytes, 0); // bucket[0]
     i = 0;
     while i < sym_count {
@@ -524,7 +549,7 @@ pub fn compute_dynamic_layout(
         needed_offs,
         runpath_off,
     };
-    (layout, plan)
+    Ok((layout, plan))
 }
 
 /// Assemble a complete, zero-dependency 64-bit static-PIE ELF executable for `aarch64-linux`.
