@@ -149,6 +149,21 @@ emit-impl-FnCtx-a-b-emit_statement-loop-ai-in-Call-preserved known =
       ready = kept_ready start after keeps known.requires.ready;
     }
 
+pub emit-impl-FnCtx-a-b-emit_statement-returns-in_err-index-clause-keeps :
+    goal.emit-impl-FnCtx-a-b-emit_statement-returns-in_err-index-clause-keeps-goal
+emit-impl-FnCtx-a-b-emit_statement-returns-in_err-index-clause-keeps known =
+    let start = known.args.self.old in
+    let now = known.loop-ai-in-Call.self in
+    let types = known.borrow-is_word_type.new in
+    let wide = record now { types = record now.types { old = types } } in
+    let after = known.if-is_word_type.self in
+    let more : Keeps wide after = elim known.if-is_word_type.branch [
+      | inl way ↦ rw way.self-is way.load_word-then-is_word_type.ensures.keeps
+      | inr way ↦ rw way.self-is (unchanged wide)
+    ] in
+    rw known.end-self (chain start wide after
+      (then_grown start now types known.loop-ai-in-Call.invariant.keeps known.is_word_type.ensures.learns) more)
+
 pub emit-impl-FnCtx-a-b-emit_statement-loop-ai-in-Call-2-preserved :
     goal.emit-impl-FnCtx-a-b-emit_statement-loop-ai-in-Call-2-preserved-goal
 emit-impl-FnCtx-a-b-emit_statement-loop-ai-in-Call-2-preserved known =
