@@ -1,0 +1,31 @@
+name: Linux ARM64 cargo-rattle tests
+on:
+  push:
+    branches: [measure/linux-arm64-cargo-tests]
+permissions: {}
+concurrency:
+  group: linux-arm64-cargo-tests
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    if: github.repository == 'BackendCat/rattle'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - run: uname -m && python3 --version && git log -3 --format='%h %s'
+      - name: All tests of cargo-rattle
+        run: python3 -B -m unittest discover -s stack/cargo-rattle/tests -p 'test_*.py'
+      - name: The same tests without the last change, for comparison
+        if: always()
+        continue-on-error: true
+        run: |
+          git worktree add -q "$RUNNER_TEMP/before" HEAD~2
+          cd "$RUNNER_TEMP/before"
+          python3 -B -m unittest discover -s stack/cargo-rattle/tests -p 'test_*.py'
