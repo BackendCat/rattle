@@ -224,22 +224,46 @@ fn push_be64(out: &mut Vec<u8>, v: u64) {
 
 const IDENT: &[u8] = b"rattle\0";
 
+/// The offset of LC_CODE_SIGNATURE fits a 32-bit file field. Round up in u64.
+pub(crate) fn code_pages(code_limit: u32) -> u32
+    ensures exact { result ≡ (code_limit + 16383) / 16384 }
+    ensures covers { code_limit ≤ result * 16384 }
+    ensures least { result * 16384 ≤ code_limit + 16383 }
+    ensures bound { result ≤ 262144 }
+{
+    (((code_limit as u64) + 16383) >> 14) as u32
+}
+
+/// The boundary after the last page may be 2^32, one past a u32 file offset.
+fn page_boundary(page: usize) -> usize
+    requires { page ≤ 262144 }
+    ensures exact { result ≡ page * 16384 }
+    ensures bound { result ≤ 4294967296 }
+{
+    page * 16384
+}
+
 /// Exact padded byte size of our ad-hoc `LC_CODE_SIGNATURE` SuperBlob for a binary of `code_limit` bytes.
-pub fn signature_size(code_limit: u64) -> u64 {
-    let n_code = code_limit.wrapping_add(16383) >> 14;
-    let cd_len = 88u64.wrapping_add(IDENT.len() as u64).wrapping_add(n_code.wrapping_mul(32));
+/// The 20-byte wrapper, 88-byte directory and seven identifier bytes round up to 128.
+/// Each page adds a 32-byte slot, so the padding stays the same.
+pub fn signature_size(code_limit: u32) -> u64
+    ensures exact { result ≡ 128 + 32 * ((code_limit + 16383) / 16384) }
+    ensures bound { result ≤ 8388736 }
+{
+    let n_code = code_pages(code_limit);
+    let cd_len = 88u64.wrapping_add(IDENT.len() as u64).wrapping_add((n_code as u64).wrapping_mul(32));
     let sb_len = 20u64.wrapping_add(cd_len);
-    sb_len.wrapping_add(15) & !15u64
+    ((sb_len + 15) / 16) * 16
 }
 
 /// Build the exact Apple Silicon ad-hoc linker-signed (`CS_ADHOC | CS_LINKER_SIGNED = 0x20002`)
 /// `LC_CODE_SIGNATURE` SuperBlob over `binary[0..code_limit]`.
 #[partial]
-pub fn build_code_signature(binary: &[u8], code_limit: u64, exec_seg_limit: u64) -> Vec<u8> {
-    let n_code = code_limit.wrapping_add(16383) >> 14;
+pub fn build_code_signature(binary: &[u8], code_limit: u32, exec_seg_limit: u64) -> Vec<u8> {
+    let n_code = code_pages(code_limit);
     let cd_ident_off: u32 = 88;
     let cd_hash_off: u32 = cd_ident_off.wrapping_add(IDENT.len() as u32);
-    let cd_len: u32 = cd_hash_off.wrapping_add((n_code as u32).wrapping_mul(32));
+    let cd_len: u32 = cd_hash_off.wrapping_add(n_code.wrapping_mul(32));
     let sb_len: u32 = 20u32.wrapping_add(cd_len);
     let padded = signature_size(code_limit) as usize;
 
@@ -259,8 +283,8 @@ pub fn build_code_signature(binary: &[u8], code_limit: u64, exec_seg_limit: u64)
     push_be32(&mut out, cd_hash_off);
     push_be32(&mut out, cd_ident_off);
     push_be32(&mut out, 0); // nSpecialSlots
-    push_be32(&mut out, n_code as u32);
-    push_be32(&mut out, code_limit as u32);
+    push_be32(&mut out, n_code);
+    push_be32(&mut out, code_limit);
     out.push(32); // hashSize = SHA256
     out.push(2); // hashType = CS_HASHTYPE_SHA256
     out.push(0); // platform
@@ -280,8 +304,8 @@ pub fn build_code_signature(binary: &[u8], code_limit: u64, exec_seg_limit: u64)
     let limit = code_limit as usize;
     let mut page: usize = 0;
     while page < n_code as usize {
-        let start = page.wrapping_mul(16384);
-        let end = start.wrapping_add(16384).min(limit).min(binary.len());
+        let start = page_boundary(page);
+        let end = page_boundary(page + 1).min(limit).min(binary.len());
         let slice = binary.get(start..end).unwrap_or(&[]);
         let digest = sha256(slice);
         out.extend_from_slice(&digest);
