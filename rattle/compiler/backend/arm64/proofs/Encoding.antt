@@ -1,14 +1,15 @@
 -- Copyright 2026 Open Rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 
-from RattleGenerated.Prelude use ThisTarget, ⊤
+from RattleGenerated.Prelude use Ok, ThisTarget, ⊤
 mod Encoding {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ
 use Rattle.arm64_macos.crate.needs {𝓁} as goal
+from Rattle.arm64_macos.crate.proofs.Adapters {𝓁} use keeps_all
 from Rattle.arm64_macos.crate.proofs.Runtime {𝓁} use each_prefix
-from Rattle.arm64_macos.specs use OwnsTask
-from Rattle.arm64_macos.types use Copies, Fields, Repeated, Whole, data-Encoding as Task
-from Rattle.layout.specs.Interpreting use Known, Learns, Owns
+from Rattle.arm64_macos.specs use OwnsKeys, OwnsTask
+from Rattle.arm64_macos.types use data-Interner as Interner, Copies, Fields, Repeated, Whole, data-Encoding as Task
+from Rattle.layout.specs.Interpreting use Known, Learns, Owns, OwnsAll
 from Rattle.layout.specs.Lemmas.Lists use each_with_last
 from Rattle.layout.specs.Shape use at_field
 from RattleLanguage.Proofs.Usable.Lists use each_rest
@@ -29,9 +30,16 @@ mod _ (old new : Known) (learns : Learns old new (λ _. ⊤)) where
   keeps_tasks : {tasks : List Task} → Each (OwnsTask old) tasks → Each (OwnsTask new) tasks
   keeps_tasks owned task at = keeps task (owned task at)
 
+  -- What is queued stays valid too.
+  pub keeps_keys : (queue : Interner) → OwnsKeys old queue → OwnsKeys new queue
+  keeps_keys queue own = record {
+    callees = λ callee at ty in_args. learns.owns ty (own.callees callee at ty in_args);
+    tables = λ ty at. learns.owns ty (own.tables ty at);
+  }
+
 -- The shape owns the types of every variant. Pick the one that field() returned.
 mod _ {A : Type 0} (P : A → Type 0) where
-  in_variant : (variants : List (List A)) (variant index : ℕ) (a : A)
+  pub in_variant : (variants : List (List A)) (variant index : ℕ) (a : A)
       → Each (Each P) variants
       → at_field variants variant index ≡ some a
       → P a
@@ -57,6 +65,7 @@ data-encode_constant-loop-pending-preserved known =
     record {
       learns = known.loop-pending.invariant.learns;
       owns = rw known.pop.ensures.rest (each_prefix _ _ _ known.loop-pending.invariant.owns);
+      keys = known.loop-pending.invariant.keys;
     }
 
 -- Even a failed layout must keep the handles of the pending tasks valid.
@@ -151,11 +160,16 @@ data-encode_constant-loop-pending-preserved-2 known =
           rw (way.types-is, way.pending-is) record {
             learns = grind_qf;
             owns = way.encode_one-in-Whole.ensures.pending_owned;
+            keys = λ env queue.
+              let here = keeps_all known.args.types.old known.loop-pending.types was.learns env in
+              let kept = way.encode_one-in-Whole.ensures.keys here (was.keys env queue) in
+              rw way.interner-is (rw way.in_ok-encode_one-2.is at kept);
           }
       | inr (inl way) ↦
           let fields = rw way.in-Fields.is at task in
           rw (way.types-is, way.pending-is) record {
             learns = was.learns;
+            keys = λ env queue. rw way.interner-is (was.keys env queue);
             owns = elim way.after-match-spec.branch [
               | inl taken ↦
                   let copied = rw taken.in-Some-spec.is at way.copied-spec.ensures.value in
@@ -180,6 +194,7 @@ data-encode_constant-loop-pending-preserved-2 known =
           let elem = rw way.in-Repeated.is at task in
           rw (way.types-is, way.pending-is) record {
             learns = was.learns;
+            keys = λ env queue. rw way.interner-is (was.keys env queue);
             owns = elim way.if-len-reloc_before.branch [
               | inl taken ↦ rw taken.pending-is rest
               | inr other ↦ rw (other.pending-is, other.push-else-len-reloc_before.ensures.value)
@@ -190,6 +205,7 @@ data-encode_constant-loop-pending-preserved-2 known =
           let elem = rw way.in-Copies.is at task in
           rw (way.types-is, way.pending-is) record {
             learns = was.learns;
+            keys = λ env queue. rw way.interner-is (was.keys env queue);
             owns = elim way.if-idx-count.branch [
               | inl taken ↦
                   rw (taken.pending-is, taken.push-then-idx-count-2.ensures.value,
@@ -198,4 +214,76 @@ data-encode_constant-loop-pending-preserved-2 known =
               | inr other ↦ rw other.pending-is rest
             ];
           }
+    ]
+
+pub data-encode_static-returns-clause-keys : goal.data-encode_static-returns-clause-keys-goal
+data-encode_static-returns-clause-keys known queue =
+    let env : OwnsAll known.borrow-layout.new known.in_ok-env.field-0 =
+          keeps_all known.borrow-instantiate.new known.borrow-layout.new grind_qf grind_qf in
+    let here = keeps_keys known.args.types.old known.borrow-layout.new grind_qf known.args.interner.old queue in
+    rw known.in_ok-encode_constant.is at (known.encode_constant.ensures.keys env here)
+
+-- Each row of a table can queue a method and a part. Looking one up can add types.
+pub data-encode_table-loop-i-preserved : goal.data-encode_table-loop-i-preserved-goal
+data-encode_table-loop-i-preserved known = record {
+  learns = grind_qf;
+  keys = λ queue.
+    let start = known.loop-i.invariant.keys queue in
+    let methods : OwnsKeys known.if-i-mcount.types known.if-i-mcount.interner =
+        elim known.if-i-mcount.branch [
+          | inl way ↦
+              let here = keeps_keys known.loop-i.types way.borrow-method.new grind_qf known.loop-i.interner start in
+              let target : Owns way.borrow-method.new known.args.target =
+                    way.method-method.ensures.value.owns _ (known.loop-i.invariant.learns.owns _ known.requires) in
+              let failed : OwnsKeys way.borrow-method.new way.if-is_err.interner =
+                  elim way.if-is_err.branch [
+                    | inl bad ↦ rw bad.interner-is (bad.intern_table.ensures.keys way.borrow-method.new here target)
+                    | inr good ↦ rw good.interner-is here
+                  ] in
+              rw (way.types-is, way.interner-is) (elim way.after-match-method.branch [
+                | inl found ↦
+                    let args = rw found.in-Ok.is at way.method-method.ensures.owned in
+                    rw found.interner-is (found.intern_descriptor-cid.ensures.keys way.borrow-method.new failed args)
+                | inr missed ↦ rw missed.interner-is failed
+              ])
+          | inr way ↦ rw (way.types-is, way.interner-is) start
+        ] in
+    elim known.if-i-pcount.branch [
+      | inl way ↦
+          let here = keeps_keys known.if-i-mcount.types way.borrow-part.new grind_qf known.if-i-mcount.interner methods in
+          rw (way.types-is, way.interner-is) (elim way.after-match-part.branch [
+            | inl found ↦
+                let part = rw found.in-Ok-part.is at way.part.ensures.owned in
+                rw found.interner-is (found.intern_table-tid.ensures.keys way.borrow-part.new here part)
+            | inr missed ↦ rw missed.interner-is here
+          ])
+      | inr way ↦ rw (way.types-is, way.interner-is) methods
+    ];
+}
+
+pub data-encode_one-loop-idx-preserved : goal.data-encode_one-loop-idx-preserved-goal
+data-encode_one-loop-idx-preserved known env =
+    let ok : known.lookup.result ≡ Ok known.in_ok-c.field-0 = grind_qf in
+    let owned = known.lookup.ensures.known _ env in
+    rw known.push-in-Function.ensures.value
+      (each_with_last _ _ _ (known.loop-idx.invariant env) (rw ok at owned))
+
+-- Only a function or a table adds to the queue, with arguments from the environment.
+pub data-encode_one-returns-clause-keys : goal.data-encode_one-returns-clause-keys-goal
+data-encode_one-returns-clause-keys known env queue =
+    let here = keeps_keys known.args.types.old known.args.types.new grind_qf known.args.interner.old queue in
+    elim known.match-constant.branch [
+      | inl way ↦ rw way.end-interner here
+      | inr (inl way) ↦ record {
+          callees = rw way.note_static-key.ensures.callees here.callees;
+          tables = rw way.note_static-key.ensures.tables here.tables;
+        }
+      | inr (inr (inl way)) ↦
+          rw way.end-types (way.intern_descriptor-cid.ensures.keys known.args.types.old queue (way.loop-idx.invariant env))
+      | inr (inr (inr (inl way))) ↦
+          let ok : way.lookup-in-Table.result ≡ Ok way.in_ok-witness.field-0 = grind_qf in
+          let owned = way.lookup-in-Table.ensures.known _ env in
+          rw way.end-types (way.intern_table-tid.ensures.keys known.args.types.old queue (rw ok at owned))
+      | inr (inr (inr (inr (inl way)))) ↦ rw way.end-interner here
+      | inr (inr (inr (inr (inr way)))) ↦ rw way.end-interner here
     ]

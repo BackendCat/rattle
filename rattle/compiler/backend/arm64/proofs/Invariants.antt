@@ -5,10 +5,33 @@ from RattleGenerated.Prelude use ThisTarget, ⊤
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.arm64_macos.crate.given use
     data-encode_constant-given, data-encode_one-given, data-encode_table-given,
+    incremental-translate_item_key-given,
+    incremental-impl-CanonTypes-from_concrete-given,
+    emit-place_homes-given, emit-share_homes-given,
+    emit-impl-FnCtx-a-b-emit_body-given,
+    emit-impl-FnCtx-a-b-unwind-given,
+    emit-impl-FnCtx-a-b-next_arm-given,
+    emit-impl-FnCtx-a-b-emit_statement-given,
+    emit-impl-FnCtx-a-b-emit_assign-given,
+    emit-impl-FnCtx-a-b-emit_vector-given,
+    emit-impl-FnCtx-a-b-emit_intrinsic-given,
+    emit-impl-FnCtx-a-b-eval_function_pointer-given,
+    emit-impl-FnCtx-a-b-call_generic_method-given,
+    emit-impl-FnCtx-a-b-eval_place-given,
+    emit-impl-FnCtx-a-b-method_of-given,
+    emit-open_environment-given, emit-add_homes-given, emit-nesting_of-given,
+    emit-compile_function-given, emit-function_code-given,
+    emit-measure_next_witness-given, emit-measure_body-given,
     runtime-detect_hfa-given, runtime-emit_export_trampoline-given, runtime-emit_foreign_adapter-given
-from Rattle.arm64_macos.specs use OwnsTask
-from Rattle.layout.specs.Interpreting use Learns, Owns, OwnsAll
+from Rattle.layout.specs.Interpreting use Learns, Owns, OwnsAll, Known
 from RattleUsable.Conditions use Each
+from Rattle.arm64_macos.specs use OwnsKeys, OwnsTask, Ready, Keeps, Walking, Advanced, OwnsOpening, OwnsAfter
+from Rattle.arm64_macos.types use Witnesses, emit-Witnesses as Frame
+from std.Path use ◌≡◌
+
+from native.List use length
+from std.List use List
+from Rattle.arm64_macos.types use emit-Home as Home
 
 abbrev pub runtime-detect_hfa {𝓁} : runtime-detect_hfa-given {𝓁, 0}
 runtime-detect_hfa = record {
@@ -49,9 +72,239 @@ runtime-emit_export_trampoline = record {
   loop-j-else-ret_is_word = λ _. ⊤;
 }
 
+abbrev pub emit-open_environment {𝓁} : emit-open_environment-given {𝓁, 0}
+emit-open_environment = record {
+  loop-i = λ now. Each (Owns now.args.types.old) now.values;
+}
+
+abbrev pub emit-add_homes {𝓁} : emit-add_homes-given {𝓁, 0}
+emit-add_homes = record {
+  loop-ty = λ now. record {
+    learns : Learns now.args.types.old now.types.old λ _. ⊤;
+    owns : OwnsAll now.types.old now.env.now;
+    homes : Each (λ h. Owns now.types.old h.ty) now.homes.old;
+  };
+}
+
+abbrev pub emit-nesting_of {𝓁} : emit-nesting_of-given {𝓁, 0}
+emit-nesting_of = record {
+  loop-pending = λ now. Each (Owns now.types.now) now.pending;
+  loop-part = λ now. record {
+    pending : Each (Owns now.types.now) now.pending;
+    parts : Each (Owns now.types.now) now.part-iterator;
+  };
+}
+
+abbrev pub emit-compile_function {𝓁} : emit-compile_function-given {𝓁, 0}
+emit-compile_function = record {
+  loop-argument = λ now. Each (Owns now.types.old) now.argument-iterator;
+}
+
+abbrev pub emit-function_code {𝓁} : emit-function_code-given {𝓁, 0}
+emit-function_code = record {
+  loop-pty = λ now. record {
+    learns : Learns now.args.types.old now.types.old λ _. ⊤;
+    owns : OwnsAll now.types.old now.env;
+    homes : Each (λ h. Owns now.types.old h.ty) now.homes;
+  };
+  loop-vty = λ now. record {
+    learns : Learns now.args.types.old now.types.old λ _. ⊤;
+    owns : OwnsAll now.types.old now.env;
+    homes : Each (λ h. Owns now.types.old h.ty) now.homes;
+  };
+  loop-pi = λ now. Ready now.ctx;
+  loop-li = λ _. ⊤;
+  loop-li-in-Resume = λ _. ⊤;
+  loop-label = λ _. ⊤;
+}
+
+abbrev pub emit-measure_next_witness {𝓁} : emit-measure_next_witness-given {𝓁, 0}
+emit-measure_next_witness = record {
+  loop-of = λ now. record {
+    learns : Learns now.args.types.old now.types.old λ _. ⊤;
+    env : OwnsAll now.types.old now.env.now;
+    opened : Each (OwnsAll now.types.old) now.opened.old;
+    witnesses : Each (Owns now.types.old) now.of.witnesses;
+  };
+}
+
+abbrev pub emit-measure_body {𝓁} : emit-measure_body-given {𝓁, 0}
+emit-measure_body = record {
+  loop-walk = λ now. record {
+    learns : Learns now.args.types.old now.types.old λ _. ⊤;
+    env : OwnsAll now.types.old now.env.now;
+    opened : Each (OwnsAll now.types.old) now.opened;
+    frames : Each (λ pair. (w : Frame) → pair.0 ≡ Witnesses w → Each (Owns now.types.old) w.witnesses)
+        now.walk.open;
+  };
+  loop-arg = λ now. record {
+    learns : Learns now.args.types.old now.types.old λ _. ⊤;
+    env : OwnsAll now.types.old now.env.now;
+    opened : Each (OwnsAll now.types.old) now.opened;
+    frames : Each (λ pair. (w : Frame) → pair.0 ≡ Witnesses w → Each (Owns now.types.old) w.witnesses)
+        now.walk.open;
+  };
+}
+
+abbrev pub emit-impl-FnCtx-a-b-method_of {𝓁} : emit-impl-FnCtx-a-b-method_of-given {𝓁, 0}
+emit-impl-FnCtx-a-b-method_of = record {
+  loop-extra = λ now. Each (Owns now.self.old.types.old) now.args-2;
+}
+
+abbrev pub emit-impl-FnCtx-a-b-eval_place {𝓁} : emit-impl-FnCtx-a-b-eval_place-given {𝓁, 0}
+emit-impl-FnCtx-a-b-eval_place = record {
+  loop-proj = λ now. record {
+    keeps : Keeps now.args.self.old now.self.old;
+    owned : Owns now.self.old.types.old now.cur_ty;
+  };
+}
+
+abbrev pub emit-impl-FnCtx-a-b-call_generic_method {𝓁} :
+    emit-impl-FnCtx-a-b-call_generic_method-given {𝓁, 0}
+emit-impl-FnCtx-a-b-call_generic_method = record {
+  loop-witness = λ now. record {
+    keeps : Keeps now.args.self.old now.self.old;
+    env : OwnsAll now.self.old.types.old now.self.old.env;
+    remaining : Each (Owns now.self.old.types.old) now.witness-iterator;
+  };
+}
+
+abbrev pub emit-impl-FnCtx-a-b-eval_function_pointer {𝓁} :
+    emit-impl-FnCtx-a-b-eval_function_pointer-given {𝓁, 0}
+emit-impl-FnCtx-a-b-eval_function_pointer = record {
+  loop-ga = λ _. ⊤;
+  loop-witness = λ now. record {
+    keeps : Keeps now.args.self.old now.self.old;
+    env : OwnsAll now.self.old.types.old now.self.old.env;
+    remaining : Each (Owns now.self.old.types.old) now.witness-iterator;
+  };
+}
+
+abbrev pub emit-impl-FnCtx-a-b-emit_intrinsic {𝓁} :
+    emit-impl-FnCtx-a-b-emit_intrinsic-given {𝓁, 0}
+emit-impl-FnCtx-a-b-emit_intrinsic = record {
+  loop-a = λ _. ⊤;
+  loop-i = λ now. Keeps now.args.self.old now.self.old;
+}
+
+abbrev pub emit-impl-FnCtx-a-b-emit_vector {𝓁} :
+    emit-impl-FnCtx-a-b-emit_vector-given {𝓁, 0}
+emit-impl-FnCtx-a-b-emit_vector = record {
+  loop-a = λ _. ⊤;
+  loop-i = λ now. Walking now.args.self.old now.self.old;
+  loop-i-in-Simd = λ now. Walking now.args.self.old now.self.old;
+  loop-i-in-Simd-2 = λ now. Walking now.args.self.old now.self.old;
+  loop-i-in-Simd-3 = λ _. ⊤;
+  loop-i-in-Simd-4 = λ now. Walking now.args.self.old now.self.old;
+  loop-i-in-Simd-5 = λ now. Walking now.args.self.old now.self.old;
+  loop-i-in-Simd-6 = λ now. Walking now.args.self.old now.self.old;
+  loop-i-in-Simd-7 = λ now. Walking now.args.self.old now.self.old;
+  loop-i-in-Simd-8 = λ now. Walking now.args.self.old now.self.old;
+  loop-i-in-Simd-9 = λ now. Walking now.args.self.old now.self.old;
+  loop-i-in-Copy = λ now. Walking now.args.self.old now.self.old;
+  loop-i-in-Copy-2 = λ now. Walking now.args.self.old now.self.old;
+  loop-raw_idx = λ now. Walking now.args.self.old now.self.old;
+}
+
+abbrev pub emit-impl-FnCtx-a-b-emit_assign {𝓁} :
+    emit-impl-FnCtx-a-b-emit_assign-given {𝓁, 0}
+emit-impl-FnCtx-a-b-emit_assign = record {
+  loop-fop = λ now. Walking now.args.self.old now.self.old;
+  loop-i = λ _. ⊤;
+  loop-fop-in-Construct = λ now. Walking now.args.self.old now.self.old;
+}
+
+abbrev pub emit-impl-FnCtx-a-b-emit_statement {𝓁} :
+    emit-impl-FnCtx-a-b-emit_statement-given {𝓁, 0}
+emit-impl-FnCtx-a-b-emit_statement = record {
+  loop-a = λ _. ⊤;
+  loop-a-in-Call = λ _. ⊤;
+  loop-ai = λ now. Walking now.args.self.old now.self.old;
+  loop-ai-in-Call = λ now. Walking now.args.self.old now.self.old;
+  loop-ai-in-Call-2 = λ now. Walking now.args.self.old now.self.old;
+  loop-witness = λ now. record {
+    keeps : Keeps now.args.self.old now.self.old;
+    env : OwnsAll now.self.old.types.old now.self.old.env;
+    remaining : Each (Owns now.self.old.types.old) now.witness-iterator;
+  };
+}
+
+abbrev pub emit-impl-FnCtx-a-b-next_arm {𝓁} :
+    emit-impl-FnCtx-a-b-next_arm-given {𝓁, 0}
+emit-impl-FnCtx-a-b-next_arm = record {
+  loop-opening = λ now. record {
+    advanced : Advanced now.args.self.old now.self.old;
+    frame : OwnsOpening now.self.old.types.old now.opening;
+  };
+}
+
+abbrev pub emit-impl-FnCtx-a-b-unwind {𝓁} :
+    emit-impl-FnCtx-a-b-unwind-given {𝓁, 0}
+emit-impl-FnCtx-a-b-unwind = record {
+  loop-walk = λ now. record {
+    advanced : Advanced now.args.self.old now.self.old;
+    frames : Each (λ pair. OwnsAfter now.self.old.types.old pair.0) now.walk.old.open;
+  };
+}
+
+abbrev pub emit-impl-FnCtx-a-b-emit_body {𝓁} :
+    emit-impl-FnCtx-a-b-emit_body-given {𝓁, 0}
+emit-impl-FnCtx-a-b-emit_body = record {
+  loop-walk = λ now. record {
+    advanced : Advanced now.args.self.old now.self.old;
+    frames : Each (λ pair. OwnsAfter now.self.old.types.old pair.0) now.walk.open;
+  };
+}
+
+abbrev pub Placing : List Home → List Home → List Home → List Home → Type 0
+Placing before after left back =
+    (types : Known) → Each (λ h. Owns types h.ty) before → record {
+        rest : Each (λ h. Owns types h.ty) left;
+        placed : Each (λ h. Owns types h.ty) back → Each (λ h. Owns types h.ty) after;
+    }
+
+abbrev pub emit-place_homes {𝓁} : emit-place_homes-given {𝓁, 0}
+emit-place_homes = record {
+  loop-rank = λ now. (types : Known) → Each (λ h. Owns types h.ty) now.args.homes.old →
+      Each (λ h. Owns types h.ty) now.homes.old;
+  loop-home = λ now. Placing now.home-iterator-initial.rest.old now.home-iterator-initial.rest.new
+      now.home-iterator.rest.old now.home-iterator.rest.new;
+}
+
+abbrev pub emit-share_homes {𝓁} : emit-share_homes-given {𝓁, 0}
+emit-share_homes = record {
+  loop-i = λ _. ⊤;
+  loop-size = λ now. length now.place_of ≡ length now.args.homes.old;
+  loop-home = λ now. record {
+    same : length now.home-iterator.left.rest.old ≡ length now.home-iterator.right;
+    homes : Placing now.home-iterator-initial.left.rest.old now.home-iterator-initial.left.rest.new
+        now.home-iterator.left.rest.old now.home-iterator.left.rest.new;
+  };
+}
+
+abbrev pub incremental-impl-CanonTypes-from_concrete {𝓁} :
+    incremental-impl-CanonTypes-from_concrete-given {𝓁, 0}
+incremental-impl-CanonTypes-from_concrete = record {
+  loop-pending = λ now. Each (Owns now.types.now) now.pending;
+  loop-part = λ _. ⊤;
+  loop-i = λ now. record {
+    pending : Each (Owns now.types.now) now.pending;
+    parts : Each (Owns now.types.now) now.parts;
+  };
+}
+
+abbrev pub incremental-translate_item_key {𝓁} : incremental-translate_item_key-given {𝓁, 0}
+incremental-translate_item_key = record {
+  loop-a = λ now. Each (Owns now.types.now) now.a-iterator;
+  loop-a-then-kind-eq2 = λ now. Each (Owns now.types.now) now.a-iterator;
+}
+
 abbrev pub data-encode_table {𝓁} : data-encode_table-given {𝓁, 0}
 data-encode_table = record {
-  loop-i = λ now. Learns now.args.types.old now.types.old λ _. ⊤;
+  loop-i = λ now. record {
+    learns : Learns now.args.types.old now.types.old λ _. ⊤;
+    keys : OwnsKeys now.args.types.old now.args.interner.old → OwnsKeys now.types.old now.interner.old;
+  };
 }
 
 abbrev pub data-encode_constant {𝓁} : data-encode_constant-given {𝓁, 0}
@@ -59,6 +312,8 @@ data-encode_constant = record {
   loop-pending = λ now. record {
     learns : Learns now.args.types.old now.types.old λ _. ⊤;
     owns : Each (OwnsTask now.types.old) now.pending;
+    keys : OwnsAll now.args.types.old now.args.env.now → OwnsKeys now.args.types.old now.args.interner.old
+        → OwnsKeys now.types.old now.interner.old;
   };
   loop-idx = λ _. ⊤;
   loop-b = λ _. ⊤;
@@ -66,7 +321,7 @@ data-encode_constant = record {
 
 abbrev pub data-encode_one {𝓁} : data-encode_one-given {𝓁, 0}
 data-encode_one = record {
-  loop-idx = λ _. ⊤;
+  loop-idx = λ now. OwnsAll now.types.old now.env.now → Each (Owns now.types.old) now.args-2;
   loop-i = λ _. ⊤;
   loop-fi = λ now. Each (λ row. Owns now.types.old row.1) now.specs;
 }

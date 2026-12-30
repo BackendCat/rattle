@@ -1,0 +1,63 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Interner {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+use Rattle.arm64_macos.crate.needs {𝓁} as goal
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.core.specs.Traits.Clone use same
+from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher
+from Rattle.layout.specs.Lemmas.Lists use each_of_none, each_with_last
+from Rattle.std.specs.Collections.Hashed use value_of
+from RattleLanguage.Proofs.Usable.Lists use each_rest
+from RattleUsable.Conditions use Each
+from Rattle.layout.specs.Interpreting use Owns
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+mod _ {A : Type 0} (P : A → Type 0) (test : ℕ → Bool) where
+  found : (items : List (ℕ × A)) (value : A)
+      → Each (λ row. P row.1) items
+      → some value ≡ value_of test items
+      → P value
+  found [] _ _ = λ never. absurd (cc only never)
+  found (first ∷ rest) value all =
+      elim (test first.0) as (λ yes. some value ≡ cond yes (some first.1) (value_of test rest) → P value) [
+        | true ↦ λ hit. let eq : value ≡ first.1 = cc only hit in rw eq (all first (0, refl))
+        | false ↦ found rest value (each_rest _ _ _ all)
+      ]
+
+pub data-impl-Interner-witnesses_of-returns : goal.data-impl-Interner-witnesses_of-returns-goal
+data-impl-Interner-witnesses_of-returns known types owned =
+    elim known.match-get.branch [
+      | inl way ↦
+          let hit = rw way.in-Some.is at (known.get.ensures.value default_hasher) in
+          let listed = found _ _ _ _ owned hit in
+          let cloned = equal_clones _ _ way.clone.ensures.value in
+          rw (way.value-is, cloned) listed
+      | inr way ↦ rw (way.value-is, way.new.ensures.value) (each_of_none _)
+    ]
+
+-- A new callee goes last. The key that is kept is a clone with the same arguments.
+pub data-impl-Interner-intern_callee-returns-clause-keys :
+    goal.data-impl-Interner-intern_callee-returns-clause-keys-goal
+data-impl-Interner-intern_callee-returns-clause-keys known types owned given =
+    let cloned = known.clone.ensures.value.1 (same, equal_clones) in
+    let last : Each (Owns types) known.clone.result.args = rw cloned given in
+    record {
+      callees = rw (known.enqueue-2.ensures.callees, known.push.ensures.value)
+        (each_with_last _ _ _ owned.callees last);
+      tables = rw known.enqueue-2.ensures.tables owned.tables;
+    }
+
+pub data-impl-Interner-intern_table-returns-clause-keys :
+    goal.data-impl-Interner-intern_table-returns-clause-keys-goal
+data-impl-Interner-intern_table-returns-clause-keys known types owned given = record {
+  callees = rw known.enqueue-2.ensures.callees owned.callees;
+  tables = rw (known.enqueue-2.ensures.tables, known.push.ensures.value)
+    (each_with_last _ _ _ owned.tables given);
+}

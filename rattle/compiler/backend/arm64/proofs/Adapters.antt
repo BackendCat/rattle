@@ -13,7 +13,7 @@ from std.List use List
 from std.Logic use inl, inr
 
 -- The next parameter is resolved in the same environment. A layout query can add types.
-keeps_all : (old new : Known) {env : List (Result Concrete Error)}
+pub keeps_all : (old new : Known) {env : List (Result Concrete Error)}
     → Learns old new (λ _. ⊤)
     → OwnsAll old env
     → OwnsAll new env

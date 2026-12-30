@@ -3,7 +3,11 @@
 
 //! Monomorphizing ARM64 MIR function code generator.
 
+ghost { from Rattle.layout.specs.Interpreting use Known, Learns, Owns, OwnsAll };
 ghost { from RattleLemmas.Results use IfOk, IfErr };
+ghost { from RattleUsable.Conditions use Each };
+ghost { from std.List use ◌∷◌ };
+ghost { from Rattle.arm64_macos.types use Witnesses };
 
 use crate::arm64::*;
 use crate::buf::*;
@@ -159,7 +163,12 @@ fn open_environment(
     env: &Environment,
     witness: Concrete,
     terms: &mir::List<'_, mir::Term<'_>>,
-) -> Result<Environment, layout::Error> {
+) -> Result<Environment, layout::Error>
+    requires env_owned { OwnsAll types.old env.now }
+    requires witness_owned { Owns types.old witness }
+    ensures learns { Learns types.old types.new λ _. ⊤ }
+    ensures owned { IfOk result (OwnsAll types.new) }
+{
     let mut values = Vec::new();
     let mut i: u32 = 0;
     while i < env.len() {
@@ -179,7 +188,12 @@ fn add_homes(
     variables: &mir::List<'_, Ty>,
     homes: &mut Vec<Home>,
     cursor: &mut u64,
-) -> Result<(), Stop> {
+) -> Result<(), Stop>
+    requires env_owned { OwnsAll types.old env.now }
+    ensures learns { Learns types.old types.new λ _. ⊤ }
+    requires homes_owned { Each (λ h. Owns types.old h.ty) homes.old }
+    ensures homes_owned { Each (λ h. Owns types.new h.ty) homes.new }
+{
     for ty in variables.clone() {
         let c = env.resolve(ty).map_err(|error| stopped(error, "arm64: local resolve failed"))?;
         let l = types.layout(c).map_err(|error| stopped(error, "arm64: local layout failed"))?;
@@ -237,7 +251,11 @@ fn rank_of(size: u64) -> u32 {
 
 /// Gives each home its depth below `start`, and returns the greatest. With `by_rank`, the homes of a lower rank come
 /// first, nearest FP. Within a rank, and without `by_rank`, they keep the order of their declarations.
-pub(crate) fn place_homes(homes: &mut [Home], by_rank: bool, start: u64) -> u64 {
+pub(crate) fn place_homes(homes: &mut [Home], by_rank: bool, start: u64) -> u64
+    ensures owned {
+        (types : Known) → Each (λ h. Owns types h.ty) homes.old → Each (λ h. Owns types h.ty) homes.new
+    }
+{
     let mut cursor = start;
     for rank in 0u32..5 {
         for home in homes.iter_mut() {
@@ -302,7 +320,11 @@ const MOST_UNSHARED: u64 = 192;
 /// between its uses, and on the ways back to the top of a loop. `promote` finds a home by its place and the statement, so
 /// of two that share one, the first must have no use after the other begins.
 #[partial]
-fn share_homes(homes: &mut [Home], uses: &[Uses], loops: &[LoopAt], by_rank: bool, start: u64) -> u64 {
+fn share_homes(homes: &mut [Home], uses: &[Uses], loops: &[LoopAt], by_rank: bool, start: u64) -> u64
+    ensures owned {
+        (types : Known) → Each (λ h. Owns types h.ty) homes.old → Each (λ h. Owns types h.ty) homes.new
+    }
+{
     let mut order: Vec<(u64, u64, u64, u64, usize)> = Vec::new();
     for (i, home) in homes.iter().enumerate() {
         let mut used = uses.get(i).copied().unwrap_or(UNUSED);
@@ -434,7 +456,10 @@ fn storage_below(depth: u64, size: u64, align: u64) -> u64 {
 
 /// The depth of the slot that a call makes below `depth` for an argument, if it is a constant that is passed by its
 /// address. Any other argument has a home or is a word.
-fn argument_below(types: &mut Types<'_>, env: &Environment, argument: Operand, depth: u64) -> Option<u64> {
+fn argument_below(types: &mut Types<'_>, env: &Environment, argument: Operand, depth: u64) -> Option<u64>
+    requires env_owned { OwnsAll types.old env.now }
+    ensures learns { Learns types.old types.new λ _. ⊤ }
+{
     let (Operand::Constant(ty, _) | Operand::WideConstant(ty, _)) = argument else {
         return None;
     };
@@ -483,7 +508,17 @@ fn measure_next_witness<'a>(
     walk: &mut Walk<'a, Measuring<'a>>,
     cur_depth: &mut u64,
     max_depth: &mut u64,
-) {
+)
+    requires env_owned { OwnsAll types.old env.now }
+    requires opened_owned { Each (OwnsAll types.old) opened.old }
+    requires witnesses_owned { Each (Owns types.old) of.witnesses }
+    ensures learns { Learns types.old types.new λ _. ⊤ }
+    ensures opened_owned { Each (OwnsAll types.new) opened.new }
+    ensures frames {
+        Each (λ pair. (w : _) → pair.0 ≡ Witnesses w → Each (Owns types.old) w.witnesses) walk.old.open
+        → Each (λ pair. (w : _) → pair.0 ≡ Witnesses w → Each (Owns types.new) w.witnesses) walk.new.open
+    }
+{
     while let Some(&witness) = of.witnesses.get(of.at) {
         of.at = of.at.wrapping_add(1);
         let around = opened.last().unwrap_or(env);
@@ -518,7 +553,11 @@ fn measure_body<'a>(
     mut cur_depth: u64,
     max_depth: &mut u64,
     max_call_extra: &mut u64,
-) {
+)
+    requires env_owned { OwnsAll types.old env.now }
+    requires table_owned { Each (λ row. Each (Owns types.old) row.1) interner.now.witnesses }
+    ensures learns { Learns types.old types.new λ _. ⊤ }
+{
     let mut walk: Walk<'a, Measuring<'a>> = Walk::new(body.clone());
     let mut opened: Vec<Environment> = Vec::new();
     loop {
@@ -674,7 +713,10 @@ struct FnCtx<'a, 'b> {
 }
 
 impl<'a, 'b> FnCtx<'a, 'b> {
-    fn load_generic_table(&mut self, arg: GenericArg, rd: u32) -> Result<(), Stop> {
+    fn load_generic_table(&mut self, arg: GenericArg, rd: u32) -> Result<(), Stop>
+        ensures same { self.new.types ≡ self.old.types }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         match arg {
             GenericArg::Known(idx) => {
                 let c = self
@@ -704,7 +746,14 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     }
     /// The witnesses a table of this trait can have. The driver compiles this function again
     /// when it finds another.
-    fn witnesses_of(&mut self, trait_id: ItemId) -> Vec<Concrete> {
+    fn witnesses_of(&mut self, trait_id: ItemId) -> Vec<Concrete>
+        ensures owned {
+            (types : Known) → Each (λ row. Each (Owns types) row.1) self.old.interner.old.witnesses
+            → Each (Owns types) result
+        }
+        ensures types { self.new.types ≡ self.old.types }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let trait_bits = trait_id.to_bits();
         if !self.interner.opened.contains(&trait_bits) {
             self.interner.opened.push(trait_bits);
@@ -713,7 +762,10 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     }
 
     /// Goes to `next` unless the table in `held` is the witness's.
-    fn unless_table(&mut self, held: u32, witness: Concrete, scratch: u32, next: usize) {
+    fn unless_table(&mut self, held: u32, witness: Concrete, scratch: u32, next: usize)
+        ensures same { self.new.types ≡ self.old.types }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let key = ItemKey { kind: KIND_TABLE, id: self.interner.intern_table(witness), extra: 0 };
         self.b.load_item_addr(scratch, key, 0);
         self.b.emit(cmp_reg(held, scratch));
@@ -728,7 +780,12 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         trait_id: ItemId,
         index: u32,
         extra_args: &mir::List<'_, GenericArg>,
-    ) -> Result<(ItemId, Vec<Concrete>), Stop> {
+    ) -> Result<(ItemId, Vec<Concrete>), Stop>
+        requires { Owns self.old.types.old witness }
+        requires env_owned { OwnsAll self.old.types.old self.old.env }
+        ensures owned { IfOk result λ it. Each (Owns self.new.types.old) it.1 }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let (id, mut args) = self
             .types
             .method(witness, trait_id, index)
@@ -747,7 +804,10 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     }
 
     /// Ends an arm of an opening, whose code starts at `mark`, where `exits` jumps had a target.
-    fn end_arm(&mut self, outcome: Result<(), Stop>, mark: Mark, exits: usize, done: usize) -> Result<(), Stop> {
+    fn end_arm(&mut self, outcome: Result<(), Stop>, mark: Mark, exits: usize, done: usize) -> Result<(), Stop>
+        ensures same { self.new.types ≡ self.old.types }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         match outcome {
             Ok(()) => self.b.b(done),
             Err(Stop::NoRoom) => self.b.jump_item(rt_key(RT_OVERFLOW)),
@@ -768,7 +828,11 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         trait_id: ItemId,
         index: u32,
         extra_args: &mir::List<'_, GenericArg>,
-    ) -> Result<(), Stop> {
+    ) -> Result<(), Stop>
+        requires ready { specs.Ready self.old }
+        requires tables { Each (λ row. Each (Owns self.old.types.old) row.1) self.old.interner.old.witnesses }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let done = self.b.new_label();
         for witness in self.witnesses_of(trait_id) {
             let next = self.b.new_label();
@@ -800,12 +864,20 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     }
 
     /// The home of a local that is read. Every use of a local comes here or to `home_to_set`, and so is noted.
-    fn home(&self, local: Local) -> Home {
+    fn home(&self, local: Local) -> Home
+        ensures owned {
+            (types : Known) → Each (λ h. Owns types h.ty) self.now.homes → Owns types result.ty
+        }
+    {
         self.note_use(local, false)
     }
 
     /// The home of the local that the statement sets, all of it.
-    fn home_to_set(&self, local: Local) -> Home {
+    fn home_to_set(&self, local: Local) -> Home
+        ensures owned {
+            (types : Known) → Each (λ h. Owns types h.ty) self.now.homes → Owns types result.ty
+        }
+    {
         self.note_use(local, true)
     }
 
@@ -824,7 +896,11 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         ranges
     }
 
-    fn note_use(&self, local: Local, is_set: bool) -> Home {
+    fn note_use(&self, local: Local, is_set: bool) -> Home
+        ensures owned {
+            (types : Known) → Each (λ h. Owns types h.ty) self.now.homes → Owns types result.ty
+        }
+    {
         if let Some(noted) = self.uses.get(local as usize) {
             let mut uses = noted.get();
             if uses.first == u64::MAX {
@@ -849,20 +925,26 @@ impl<'a, 'b> FnCtx<'a, 'b> {
             })
     }
 
-    fn resolve_ty(&self, ty: Ty) -> Result<Concrete, Stop> {
+    fn resolve_ty(&self, ty: Ty) -> Result<Concrete, Stop>
+        ensures owned { (types : Known) → OwnsAll types self.now.env → IfOk result (Owns types) }
+    {
         self.env
             .resolve(ty)
             .map_err(|error| stopped(error, "arm64: failed to resolve MIR Ty"))
     }
 
-    fn scalar_ty_of(&self, c: Concrete) -> Ty {
+    fn scalar_ty_of(&self, c: Concrete) -> Ty
+        requires { Owns self.now.types.old c }
+    {
         match self.types.view(c) {
             View::Scalar(t) => t,
             _ => Ty::Usize,
         }
     }
 
-    fn operand_ty(&self, op: Operand) -> Result<Concrete, Stop> {
+    fn operand_ty(&self, op: Operand) -> Result<Concrete, Stop>
+        ensures owned { specs.Ready self.now → IfOk result (Owns self.now.types.old) }
+    {
         match op {
             Operand::Copy(l) => Ok(self.home(l).ty),
             Operand::Constant(ty, _) | Operand::WideConstant(ty, _) => self.resolve_ty(ty),
@@ -870,7 +952,10 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     }
 
     /// Load a scalar word (`<= 8` bytes) operand into register `rd`.
-    fn load_word(&mut self, op: Operand, rd: u32) {
+    fn load_word(&mut self, op: Operand, rd: u32)
+        ensures same { self.new.types ≡ self.old.types }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         match op {
             Operand::Copy(l) => {
                 let h = self.home(l);
@@ -891,7 +976,10 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     }
 
     /// Load a 128-bit operand into `(lo_reg, hi_reg)`.
-    fn load_128(&mut self, op: Operand, lo: u32, hi: u32) {
+    fn load_128(&mut self, op: Operand, lo: u32, hi: u32)
+        ensures same { self.new.types ≡ self.old.types }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         match op {
             Operand::Copy(l) => {
                 let h = self.home(l);
@@ -911,7 +999,10 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     }
 
     /// Store a scalar word from `rs` into local `to`.
-    fn store_word(&mut self, to: Local, rs: u32) {
+    fn store_word(&mut self, to: Local, rs: u32)
+        ensures same { self.new.types ≡ self.old.types }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let h = self.home_to_set(to);
         if h.size > 0 {
             let w = Width::from_bytes(h.size);
@@ -920,7 +1011,10 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     }
 
     /// Store a 128-bit value from `(lo, hi)` into local `to`.
-    fn store_128(&mut self, to: Local, lo: u32, hi: u32) {
+    fn store_128(&mut self, to: Local, lo: u32, hi: u32)
+        ensures same { self.new.types ≡ self.old.types }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let h = self.home_to_set(to);
         self.b.store_at(Width::B64, lo, FP, neg_off(h.depth));
         self.b
@@ -929,7 +1023,11 @@ impl<'a, 'b> FnCtx<'a, 'b> {
 
     /// Copy any operand `op` into memory at `[dst_reg + dst_off]`.
     /// Clobbers X9, X10, X11, X12, X15 (does NOT clobber `dst_reg` unless it is in that set).
-    fn write_operand_to(&mut self, op: Operand, dst_reg: u32, dst_off: i64) -> Result<(), Stop> {
+    fn write_operand_to(&mut self, op: Operand, dst_reg: u32, dst_off: i64) -> Result<(), Stop>
+        requires ready { specs.Ready self.old }
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures still_ready { specs.Ready self.new }
+    {
         let ty = self.operand_ty(op)?;
         let sz = self
             .types
@@ -984,7 +1082,11 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     /// Compute address of `Place` into `dst_reg`, returning the final concrete `Concrete` type at that place.
     /// Clobbers X9, X11, X12, X15 (not `dst_reg` if `dst_reg` is X0..X7 or X10).
     #[partial]
-    fn eval_place(&mut self, place: &Place<'_>, dst_reg: u32) -> Result<Concrete, Stop> {
+    fn eval_place(&mut self, place: &Place<'_>, dst_reg: u32) -> Result<Concrete, Stop>
+        requires ready { specs.Ready self.old }
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures owned { IfOk result (Owns self.new.types.old) }
+    {
         self.load_word(place.pointer, dst_reg);
         let mut cur_ty = self.resolve_ty(place.ty)?;
         for proj in place.projections.clone() {
@@ -1047,7 +1149,10 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         ty: Concrete,
         base: u32,
         base_off: i64,
-    ) -> Result<(), Stop> {
+    ) -> Result<(), Stop>
+        requires { Owns self.old.types.old ty }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let _ = self
             .types
             .layout(ty)
@@ -1081,7 +1186,10 @@ impl<'a, 'b> FnCtx<'a, 'b> {
 
     /// Resolve a `FunctionRef` into either a direct `ItemKey` or code address loaded into `X16`.
     #[partial]
-    fn resolve_callee(&mut self, fref: &FunctionRef<'_>) -> Result<Option<ItemKey>, Stop> {
+    fn resolve_callee(&mut self, fref: &FunctionRef<'_>) -> Result<Option<ItemKey>, Stop>
+        requires ready { specs.Ready self.old }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         match fref {
             FunctionRef::Function(id, gargs) => {
                 // Check if this is an extern foreign adapter call (`foreign_id(...)`)!
@@ -1172,7 +1280,11 @@ impl<'a, 'b> FnCtx<'a, 'b> {
 
     /// Resolve a `FunctionRef` to a function pointer value (`descriptor + 8`) into `X0`.
     #[partial]
-    fn eval_function_pointer(&mut self, fref: &FunctionRef<'_>) -> Result<(), Stop> {
+    fn eval_function_pointer(&mut self, fref: &FunctionRef<'_>) -> Result<(), Stop>
+        requires ready { specs.Ready self.old }
+        requires tables { Each (λ row. Each (Owns self.old.types.old) row.1) self.old.interner.old.witnesses }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         match fref {
             FunctionRef::Function(id, gargs) => {
                 let mut concrete_args = Vec::new();
@@ -1267,7 +1379,10 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         witness: Concrete,
         idx: u32,
         depth: u32,
-    ) -> Result<(), Stop> {
+    ) -> Result<(), Stop>
+        requires { Owns self.old.types.old witness }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         if depth > 64 {
             return Err(unsupported("arm64: cyclic ReadConstant"));
         }
@@ -1334,7 +1449,11 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     }
 
     #[partial]
-    fn emit_assign(&mut self, to: Local, rvalue: &Rvalue<'_>) -> Result<(), Stop> {
+    fn emit_assign(&mut self, to: Local, rvalue: &Rvalue<'_>) -> Result<(), Stop>
+        requires ready { specs.Ready self.old }
+        requires tables { Each (λ row. Each (Owns self.old.types.old) row.1) self.old.interner.old.witnesses }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let h = self.home_to_set(to);
         match rvalue {
             Rvalue::Operand(op) => {
@@ -1744,7 +1863,10 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         to: Local,
         intr: &Intrinsic<'_>,
         args: &mir::List<'_, Operand>,
-    ) -> Result<(), Stop> {
+    ) -> Result<(), Stop>
+        requires ready { specs.Ready self.old }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let h = self.home_to_set(to);
         let mut ops = Vec::new();
         for a in args.clone() {
@@ -2322,7 +2444,10 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     }
 
     #[partial]
-    fn emit_vector(&mut self, to: Local, vop: &VectorOp<'_>) -> Result<(), Stop> {
+    fn emit_vector(&mut self, to: Local, vop: &VectorOp<'_>) -> Result<(), Stop>
+        requires ready { specs.Ready self.old }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let h = self.home_to_set(to);
         match vop {
             VectorOp::FromArray(a) | VectorOp::ToArray(a) | VectorOp::Reinterpret(a) => {
@@ -2813,7 +2938,11 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         Ok(())
     }
 
-    fn load_lane(&mut self, op: Operand, lane: u64, dst: u32) -> Result<(), Stop> {
+    fn load_lane(&mut self, op: Operand, lane: u64, dst: u32) -> Result<(), Stop>
+        requires ready { specs.Ready self.old }
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures still_ready { specs.Ready self.new }
+    {
         let ty = self.operand_ty(op)?;
         if let (Operand::Copy(l), View::Simd(lane_ty, _)) = (op, self.types.view(ty)) {
             let lh = self.home(l);
@@ -2827,7 +2956,11 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         Ok(())
     }
 
-    fn emit_mask_lane_cond(&mut self, mask: &Mask, lane: u64) -> Result<(), Stop> {
+    fn emit_mask_lane_cond(&mut self, mask: &Mask, lane: u64) -> Result<(), Stop>
+        requires ready { specs.Ready self.old }
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures still_ready { specs.Ready self.new }
+    {
         match *mask {
             Mask::TrueLanes(op) => {
                 self.load_lane(op, lane, X0)?;
@@ -2875,7 +3008,11 @@ impl<'a, 'b> FnCtx<'a, 'b> {
 
     /// Emits a body. It keeps its place on the heap: scopes nest thousands deep in a long function.
     #[partial]
-    fn emit_body<'c>(&mut self, body: &Body<'c>, depth: u64) -> Result<(), Stop> {
+    fn emit_body<'c>(&mut self, body: &Body<'c>, depth: u64) -> Result<(), Stop>
+        requires ready { specs.Ready self.old }
+        requires tables { Each (λ row. Each (Owns self.old.types.old) row.1) self.old.interner.old.witnesses }
+        ensures advanced { specs.Advanced self.old self.new }
+    {
         self.bodies = self.bodies.wrapping_add(1);
         self.open.push(self.bodies);
         let mut walk: Walk<'c, After<'c>> = Walk::new(body.clone());
@@ -2910,7 +3047,10 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     }
 
     /// Enters a body, and notes that it is open.
-    fn enter_body<'c>(&mut self, walk: &mut Walk<'c, After<'c>>, body: Body<'c>, after: After<'c>) {
+    fn enter_body<'c>(&mut self, walk: &mut Walk<'c, After<'c>>, body: Body<'c>, after: After<'c>)
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures open { walk.new.open ≡ (after, walk.old.rest) ∷ walk.old.open }
+    {
         self.bodies = self.bodies.wrapping_add(1);
         self.open.push(self.bodies);
         walk.enter(body, after);
@@ -2923,7 +3063,13 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         stmt: Statement<'c>,
         walk: &mut Walk<'c, After<'c>>,
         cur_depth: &mut u64,
-    ) -> Result<(), Stop> {
+    ) -> Result<(), Stop>
+        requires ready { specs.Ready self.old }
+        requires tables { Each (λ row. Each (Owns self.old.types.old) row.1) self.old.interner.old.witnesses }
+        requires frames { Each (λ pair. specs.OwnsAfter self.old.types.old pair.0) walk.old.open }
+        ensures advanced { specs.Advanced self.old self.new }
+        ensures frames { Each (λ pair. specs.OwnsAfter self.new.types.old pair.0) walk.new.open }
+    {
         match stmt {
             Statement::WithStorage(to, ty, inner) => {
                 let depth = self.make_storage(to, ty, *cur_depth)?;
@@ -2982,7 +3128,13 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         after: After<'c>,
         walk: &mut Walk<'c, After<'c>>,
         cur_depth: &mut u64,
-    ) -> Result<(), Stop> {
+    ) -> Result<(), Stop>
+        requires ready { specs.Ready self.old }
+        requires frames { Each (λ pair. specs.OwnsAfter self.old.types.old pair.0) walk.old.open }
+        requires after { specs.OwnsAfter self.old.types.old after }
+        ensures advanced { specs.Advanced self.old self.new }
+        ensures frames { Each (λ pair. specs.OwnsAfter self.new.types.old pair.0) walk.new.open }
+    {
         match after {
             After::Storage(outer) => *cur_depth = outer,
             After::OnTrue(f_body, other, end) => {
@@ -3036,7 +3188,12 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         error: Stop,
         walk: &mut Walk<'c, After<'c>>,
         cur_depth: &mut u64,
-    ) -> Result<(), Stop> {
+    ) -> Result<(), Stop>
+        requires ready { specs.Ready self.old }
+        requires frames { Each (λ pair. specs.OwnsAfter self.old.types.old pair.0) walk.old.open }
+        ensures advanced { specs.Advanced self.old self.new }
+        ensures frames { Each (λ pair. specs.OwnsAfter self.new.types.old pair.0) walk.new.open }
+    {
         let mut error = error;
         while let Some(after) = walk.leave() {
             let _ = self.open.pop();
@@ -3063,7 +3220,13 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     }
 
     /// Goes back to what was there before an arm of an opening.
-    fn leave_arm(&mut self, opening: &mut Opening<'_>) {
+    fn leave_arm(&mut self, opening: &mut Opening<'_>)
+        requires ready { specs.Ready self.old }
+        requires frame { specs.OwnsOpening self.old.types.old opening.old }
+        ensures advanced { specs.Advanced self.old self.new }
+        ensures same { self.new.types ≡ self.old.types }
+        ensures frame { specs.OwnsOpening self.new.types.old opening.new }
+    {
         if let Some(outer) = opening.outer.take() {
             self.env = outer;
         }
@@ -3078,7 +3241,15 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         mut opening: Box<Opening<'c>>,
         walk: &mut Walk<'c, After<'c>>,
         cur_depth: &mut u64,
-    ) -> Result<(), Stop> {
+    ) -> Result<(), Stop>
+        requires ready { specs.Ready self.old }
+        requires frame { specs.OwnsOpening self.old.types.old opening }
+        ensures advanced { specs.Advanced self.old self.new }
+        ensures frames {
+            Each (λ pair. specs.OwnsAfter self.old.types.old pair.0) walk.old.open
+            → Each (λ pair. specs.OwnsAfter self.new.types.old pair.0) walk.new.open
+        }
+    {
         while let Some(&witness) = opening.witnesses.get(opening.at) {
             opening.at = opening.at.wrapping_add(1);
             opening.next = self.b.new_label();
@@ -3118,7 +3289,10 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     }
 
     /// Makes room for a `ty` below `cur_depth`, and puts its address in `ptr_local`. Gives the new depth.
-    fn make_storage(&mut self, ptr_local: Local, ty: Ty, cur_depth: u64) -> Result<u64, Stop> {
+    fn make_storage(&mut self, ptr_local: Local, ty: Ty, cur_depth: u64) -> Result<u64, Stop>
+        requires ready { specs.Ready self.old }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let c = self.resolve_ty(ty)?;
         let l = self
             .types
@@ -3141,7 +3315,13 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     }
 
     /// Tests, and enters the first body of a `Cond`.
-    fn emit_cond<'c>(&mut self, test: Operand, t_body: Body<'c>, f_body: Body<'c>, walk: &mut Walk<'c, After<'c>>) {
+    fn emit_cond<'c>(&mut self, test: Operand, t_body: Body<'c>, f_body: Body<'c>, walk: &mut Walk<'c, After<'c>>)
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures frames {
+            Each (λ pair. specs.OwnsAfter self.old.types.old pair.0) walk.old.open
+            → Each (λ pair. specs.OwnsAfter self.new.types.old pair.0) walk.new.open
+        }
+    {
         let end = self.b.new_label();
         self.load_word(test, X0);
         if f_body.is_empty() {
@@ -3158,7 +3338,10 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     }
 
     /// Jumps to the arm that has the value, or goes on. Gives the arms' labels.
-    fn emit_switch_tests(&mut self, scrut: Operand, arms: &mir::List<'_, mir::Arm<'_>>) -> Result<Vec<usize>, Stop> {
+    fn emit_switch_tests(&mut self, scrut: Operand, arms: &mir::List<'_, mir::Arm<'_>>) -> Result<Vec<usize>, Stop>
+        requires ready { specs.Ready self.old }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let sty = self.operand_ty(scrut)?;
         let is_128 = matches!(
             self.scalar_ty_of(sty),
@@ -3202,7 +3385,11 @@ impl<'a, 'b> FnCtx<'a, 'b> {
 
     /// Emits a statement that holds no others.
     #[partial]
-    fn emit_statement(&mut self, stmt: Statement<'_>, cur_depth: u64) -> Result<(), Stop> {
+    fn emit_statement(&mut self, stmt: Statement<'_>, cur_depth: u64) -> Result<(), Stop>
+        requires ready { specs.Ready self.old }
+        requires tables { Each (λ row. Each (Owns self.old.types.old) row.1) self.old.interner.old.witnesses }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         {
             match stmt {
                 Statement::Assign(to, rval) => {
@@ -3430,7 +3617,9 @@ const MAX_COPIES: u64 = 1 << 16;
 
 /// How deep the parts of a type nest: 0 if it has none. `known` keeps the answer for each type, since a recursion at
 /// ever deeper types asks for one that holds all those before it.
-fn nesting_of(types: &Types<'_>, ty: Concrete, known: &mut HashMap<Concrete, usize>) -> usize {
+fn nesting_of(types: &Types<'_>, ty: Concrete, known: &mut HashMap<Concrete, usize>) -> usize
+    requires { Owns types.now ty }
+{
     let mut pending = vec![ty];
     while let Some(&top) = pending.last() {
         if known.contains_key(&top) {
@@ -3482,7 +3671,12 @@ pub fn compile_function(
     short_branches: bool,
     optimizes: bool,
     limits: CompilationConfig,
-) -> Result<CodeBuf, String> {
+) -> Result<CodeBuf, String>
+    requires { Each (Owns types.old) generic_args.now }
+    requires table_owned { Each (λ row. Each (Owns types.old) row.1) interner.old.witnesses }
+    ensures learns { Learns types.old types.new λ _. ⊤ }
+    ensures same { interner.new.witnesses ≡ interner.old.witnesses }
+{
     interner.opened.clear();
     let mut b = CodeBuf::new();
     b.short_branches = short_branches;
@@ -3562,7 +3756,12 @@ fn function_code(
     short_branches: bool,
     optimizes: bool,
     noted: &mut Noted,
-) -> Result<CodeBuf, Stop> {
+) -> Result<CodeBuf, Stop>
+    requires { Each (Owns types.old) generic_args.now }
+    requires table_owned { Each (λ row. Each (Owns types.old) row.1) interner.old.witnesses }
+    ensures learns { Learns types.old types.new λ _. ⊤ }
+    ensures same { interner.new.witnesses ≡ interner.old.witnesses }
+{
     let env = types
         .instantiate(&func.generics, generic_args)
         .map_err(|error| stopped(error, "arm64: function instantiate failed"))?;
