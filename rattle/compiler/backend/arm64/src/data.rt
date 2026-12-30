@@ -3,7 +3,8 @@
 
 //! Statics, descriptors, vtables (dyn tables), thread locals, interning, and pointer relocations.
 
-ghost { from Rattle.layout.specs.Interpreting use Learns, Owns };
+ghost { from Rattle.layout.specs.Interpreting use Known, Learns, Owns, OwnsAll };
+ghost { from RattleLemmas.Results use IfOk };
 ghost { from RattleUsable.Conditions use Each };
 
 use crate::buf::*;
@@ -90,7 +91,11 @@ impl Interner {
         }
     }
 
-    pub fn enqueue(&mut self, key: ItemKey) {
+    pub fn enqueue(&mut self, key: ItemKey)
+        ensures witnesses { self.new.witnesses ≡ self.old.witnesses }
+        ensures callees { self.new.callees ≡ self.old.callees }
+        ensures tables { self.new.tables ≡ self.old.tables }
+    {
         if !self.queued.contains_key(&key) {
             self.queued.insert(key, true);
             self.worklist.push(key);
@@ -98,14 +103,25 @@ impl Interner {
     }
 
     /// The witnesses of the trait whose tables are known so far.
-    pub fn witnesses_of(&self, trait_id: ItemId) -> Vec<Concrete> {
+    pub fn witnesses_of(&self, trait_id: ItemId) -> Vec<Concrete>
+        ensures {
+            (types : Known)
+            → Each (λ row. Each (Owns types) row.1) self.now.witnesses
+            → Each (Owns types) result
+        }
+    {
         match self.witnesses.get(&trait_id.to_bits()) {
             Some(known) => known.clone(),
             None => Vec::new(),
         }
     }
 
-    pub fn intern_callee(&mut self, id: ItemId, args: Vec<Concrete>) -> u64 {
+    pub fn intern_callee(&mut self, id: ItemId, args: Vec<Concrete>) -> u64
+        ensures witnesses { self.new.witnesses ≡ self.old.witnesses }
+        ensures keys {
+            (types : Known) → specs.OwnsKeys types self.old → Each (Owns types) args → specs.OwnsKeys types self.new
+        }
+    {
         let key = CalleeKey { id, args };
         if let Some(&cid) = self.callee_map.get(&key) {
             self.enqueue(ItemKey {
@@ -126,7 +142,12 @@ impl Interner {
         cid
     }
 
-    pub fn intern_descriptor(&mut self, id: ItemId, args: Vec<Concrete>) -> u64 {
+    pub fn intern_descriptor(&mut self, id: ItemId, args: Vec<Concrete>) -> u64
+        ensures witnesses { self.new.witnesses ≡ self.old.witnesses }
+        ensures keys {
+            (types : Known) → specs.OwnsKeys types self.old → Each (Owns types) args → specs.OwnsKeys types self.new
+        }
+    {
         let cid = self.intern_callee(id, args);
         self.enqueue(ItemKey {
             kind: KIND_DESCRIPTOR,
@@ -136,7 +157,12 @@ impl Interner {
         cid
     }
 
-    pub fn intern_table(&mut self, c: Concrete) -> u64 {
+    pub fn intern_table(&mut self, c: Concrete) -> u64
+        ensures witnesses { self.new.witnesses ≡ self.old.witnesses }
+        ensures keys {
+            (types : Known) → specs.OwnsKeys types self.old → Owns types c → specs.OwnsKeys types self.new
+        }
+    {
         if let Some(&tid) = self.table_map.get(&c) {
             self.enqueue(ItemKey {
                 kind: KIND_TABLE,
@@ -156,7 +182,11 @@ impl Interner {
         tid
     }
 
-    pub fn intern_syscall(&mut self, name: &str) -> u64 {
+    pub fn intern_syscall(&mut self, name: &str) -> u64
+        ensures witnesses { self.new.witnesses ≡ self.old.witnesses }
+        ensures callees { self.new.callees ≡ self.old.callees }
+        ensures tables { self.new.tables ≡ self.old.tables }
+    {
         let s = String::from(name);
         if let Some(&sid) = self.syscall_map.get(&s) {
             self.enqueue(ItemKey {
@@ -177,12 +207,20 @@ impl Interner {
         sid
     }
 
-    pub fn intern_foreign(&mut self, adapter_id: ItemId) -> u64 {
+    pub fn intern_foreign(&mut self, adapter_id: ItemId) -> u64
+        ensures witnesses { self.new.witnesses ≡ self.old.witnesses }
+        ensures callees { self.new.callees ≡ self.old.callees }
+        ensures tables { self.new.tables ≡ self.old.tables }
+    {
         self.intern_crossing(adapter_id, 0).id
     }
 
     /// The adapter of a crossing, or for `IMPORT_POINTER` the code that a pointer to the import points to.
-    pub fn intern_crossing(&mut self, adapter_id: ItemId, extra: u64) -> ItemKey {
+    pub fn intern_crossing(&mut self, adapter_id: ItemId, extra: u64) -> ItemKey
+        ensures witnesses { self.new.witnesses ≡ self.old.witnesses }
+        ensures callees { self.new.callees ≡ self.old.callees }
+        ensures tables { self.new.tables ≡ self.old.tables }
+    {
         let bits = adapter_id.to_bits();
         let id = match self.foreign_map.get(&bits) {
             Some(&known) => known,
@@ -198,7 +236,11 @@ impl Interner {
         key
     }
 
-    pub fn note_static(&mut self, id: ItemId) -> ItemKey {
+    pub fn note_static(&mut self, id: ItemId) -> ItemKey
+        ensures witnesses { self.new.witnesses ≡ self.old.witnesses }
+        ensures callees { self.new.callees ≡ self.old.callees }
+        ensures tables { self.new.tables ≡ self.old.tables }
+    {
         if id == ItemId::input_bounds() {
             return ItemKey {
                 kind: KIND_RUNTIME,
@@ -215,7 +257,11 @@ impl Interner {
         key
     }
 
-    pub fn note_local(&mut self, id: ItemId) -> ItemKey {
+    pub fn note_local(&mut self, id: ItemId) -> ItemKey
+        ensures witnesses { self.new.witnesses ≡ self.old.witnesses }
+        ensures callees { self.new.callees ≡ self.old.callees }
+        ensures tables { self.new.tables ≡ self.old.tables }
+    {
         let key = ItemKey {
             kind: KIND_LOCAL,
             id: id.to_bits(),
@@ -266,6 +312,10 @@ pub fn encode_constant(
 ) -> Result<(), String>
     requires { Owns types.old ty }
     ensures learns { Learns types.old types.new λ _. ⊤ }
+    ensures keys {
+        OwnsAll types.old env.now → specs.OwnsKeys types.old interner.old
+        → IfOk result λ _. specs.OwnsKeys types.new interner.new
+    }
 {
     // The outermost constant is borrowed. Those inside it are pending.
     let mut pending = Vec::new();
@@ -333,6 +383,10 @@ fn encode_one<'a>(
     requires ty_owned { Owns types.old ty }
     requires pending_owned { Each (specs.OwnsTask types.old) pending.old }
     ensures learns { Learns types.old types.new λ _. ⊤ }
+    ensures keys {
+        OwnsAll types.old env.now → specs.OwnsKeys types.old interner.old
+        → IfOk result λ _. specs.OwnsKeys types.new interner.new
+    }
     ensures pending_owned { Each (specs.OwnsTask types.new) pending.new }
 {
     match constant {
@@ -507,6 +561,9 @@ pub fn encode_static(
     interner: &mut Interner,
 ) -> Result<EncodedData, String>
     ensures learns { Learns types.old types.new λ _. ⊤ }
+    ensures keys {
+        specs.OwnsKeys types.old interner.old → IfOk result λ _. specs.OwnsKeys types.new interner.new
+    }
 {
     let generics = Generics {
         parameter_count: 0,
@@ -580,6 +637,9 @@ pub fn encode_table(
 ) -> Result<EncodedData, String>
     requires { Owns types.old target }
     ensures learns { Learns types.old types.new λ _. ⊤ }
+    ensures keys {
+        specs.OwnsKeys types.old interner.old → IfOk result λ _. specs.OwnsKeys types.new interner.new
+    }
     ensures owned { Owns types.new target }
 {
     if let View::Witness(impl_id) = types.view(target) {

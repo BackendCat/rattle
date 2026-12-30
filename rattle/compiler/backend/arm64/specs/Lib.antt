@@ -1,9 +1,64 @@
 -- Copyright 2026 Open Rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 
-from Rattle.arm64_macos.types use Copies, Fields, Repeated, Whole, data-Encoding as Encoding
-from Rattle.layout.specs.Interpreting use Known, Owns
+from RattleGenerated.Prelude use ⊤
+from Rattle.arm64_macos.types use data-Interner as Interner, emit-FnCtx as Context, emit-After as After, emit-Opening as Frame, Opening
+from Rattle.layout.specs.Interpreting use Known, Owns, OwnsAll, Learns
 from RattleUsable.Conditions use Each
+from std.Option use some
+from std.Path use ◌≡◌
+from Rattle.arm64_macos.types use Copies, Fields, Repeated, Whole, data-Encoding as Encoding
+
+abbrev pub Ready : Context → Type 0
+Ready ctx = record {
+  env : OwnsAll ctx.types.old ctx.env;
+  homes : Each (λ h. Owns ctx.types.old h.ty) ctx.homes;
+}
+
+abbrev pub Keeps : Context → Context → Type 0
+Keeps old new = record {
+  learns : Learns old.types.old new.types.old λ _. ⊤;
+  end : new.types.new ≡ old.types.new;
+  env : new.env ≡ old.env;
+  homes : new.homes ≡ old.homes;
+  result : new.result_ty ≡ old.result_ty;
+  tables : new.interner.old.witnesses ≡ old.interner.old.witnesses;
+  last : new.interner.new ≡ old.interner.new;
+}
+
+-- Each vector lane can add layout information that later lanes use.
+abbrev pub Walking : Context → Context → Type 0
+Walking start current = record {
+  keeps : Keeps start current;
+  ready : Ready current;
+}
+
+-- An arm saves its outer environment while the body has the inner one.
+abbrev pub OwnsOpening : Known → Frame → Type 0
+OwnsOpening types frame = record {
+  witnesses : Each (Owns types) frame.witnesses;
+  outer : (env : _) → frame.outer ≡ some env → OwnsAll types env;
+}
+
+abbrev pub OwnsAfter : Known → After → Type 0
+OwnsAfter types after = (frame : Frame) → after ≡ Opening frame → OwnsOpening types frame
+
+-- Entering or leaving a body can change both the environment and the local slots.
+abbrev pub Advanced : Context → Context → Type 0
+Advanced old new = record {
+  learns : Learns old.types.old new.types.old λ _. ⊤;
+  end : new.types.new ≡ old.types.new;
+  tables : new.interner.old.witnesses ≡ old.interner.old.witnesses;
+  last : new.interner.new ≡ old.interner.new;
+  ready : Ready new;
+}
+
+-- A fixup names a callee or a table by its position in these vectors.
+abbrev pub OwnsKeys : Known → Interner → Type 0
+OwnsKeys types interner = record {
+  callees : Each (λ c. Each (Owns types) c.args) interner.callees;
+  tables : Each (Owns types) interner.tables;
+}
 
 -- A pending field carries its offset and type. The other tasks each use just one type.
 abbrev pub OwnsTask : Known → Encoding → Type 0

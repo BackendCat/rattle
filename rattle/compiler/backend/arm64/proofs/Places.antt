@@ -1,0 +1,86 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget, ⊤
+mod Places {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.arm64_macos.crate.needs {𝓁} as goal
+from Rattle.arm64_macos.crate.proofs.Adapters {𝓁} use keeps_all
+from Rattle.layout.specs.Interpreting use Owns, Learns
+from std.Logic use inl, inr
+from std.Path use refl, ◌≡◌
+from Rattle.arm64_macos.crate.proofs.Encoding {𝓁} use in_variant
+from Rattle.layout.specs.Shape use at_field, types_in
+from std.Option use none, some
+
+pub emit-impl-FnCtx-a-b-eval_place-loop-proj-init :
+    goal.emit-impl-FnCtx-a-b-eval_place-loop-proj-init-goal
+emit-impl-FnCtx-a-b-eval_place-loop-proj-init known =
+    let keeps = known.load_word.ensures.keeps in
+    let env = keeps_all _ _ keeps.learns known.requires.ready.env in
+    let owned = known.resolve_ty-cur_ty.ensures.owned known.borrow-load_word.new.types.old (rw keeps.env env) in
+    record { keeps = keeps; owned = rw known.in_ok-cur_ty.is at owned; }
+
+pub emit-impl-FnCtx-a-b-emit_mask_lane_cond-load_lane-in-TopBits-requires-clause-ready :
+    goal.emit-impl-FnCtx-a-b-emit_mask_lane_cond-load_lane-in-TopBits-requires-clause-ready-goal
+emit-impl-FnCtx-a-b-emit_mask_lane_cond-load_lane-in-TopBits-requires-clause-ready known =
+    let learns : Learns known.args.self.old.types.old known.match-view.self-types (λ _. ⊤) = grind_qf in
+    record {
+      env = keeps_all _ _ learns known.requires.ready.env;
+      homes = λ h at. learns.owns _ (known.requires.ready.homes h at);
+    }
+
+pub emit-impl-FnCtx-a-b-eval_place-view-requires :
+    goal.emit-impl-FnCtx-a-b-eval_place-view-requires-goal
+emit-impl-FnCtx-a-b-eval_place-view-requires known =
+    known.layout.ensures.value.owns _ known.loop-proj.invariant.owned
+
+pub emit-impl-FnCtx-a-b-eval_place-loop-proj-preserved :
+    goal.emit-impl-FnCtx-a-b-eval_place-loop-proj-preserved-goal
+emit-impl-FnCtx-a-b-eval_place-loop-proj-preserved known =
+    record {
+      keeps = grind_qf;
+      owned = elim known.match-proj.branch [
+        | inl way ↦
+            rw (way.self-is, way.cur_ty-is)
+              (elim way.after-match-view.branch [
+                | inl inner ↦
+                    rw inner.value-field-1-is (rw inner.in-MaybeUninit.is at way.view.ensures.owned)
+                | inr picked ↦
+                    let got : picked.and_then.result ≡ some picked.in_ok-foff.field-0 = grind_qf in
+                    rw picked.value-field-1-is
+                      (elim picked.try_shape.result as (λ answer. picked.try_shape.result ≡ answer →
+                          Owns way.borrow-layout.new picked.in_ok-foff.field-0.1) [
+                        | none ↦ λ missed.
+                            let never = rw missed at picked.and_then.ensures.value in
+                            absurd (cc only (never.0, got))
+                        | some shape ↦ λ found.
+                            let ready = rw found at picked.try_shape.ensures.owned in
+                            let result = rw found at picked.and_then.ensures.value in
+                            let facts = result.lower in
+                            let field : at_field (types_in shape.now.parts)
+                                way.in-Field.field-0 way.in-Field.field-1 ≡ some picked.in_ok-foff.field-0.1 =
+                                  grind_qf in
+                            (in_variant _ _ _ _ _ ready field).0
+                      ] refl)
+              ])
+        | inr (inl way) ↦
+            let same : known.match-proj.self.types.old ≡ way.borrow-layout-in-Element.new = grind_qf in
+            rw (same, way.cur_ty-is)
+              (way.layout-in-Element.ensures.value.owns _
+                (elim way.after-match-view-in-Element-3.branch [
+                  | inl array ↦ rw array.e-is (rw array.in-Array.is at way.view-in-Element.ensures.owned)
+                  | inr simd ↦ rw simd.e-is (rw simd.in-Simd.is at way.view-in-Element.ensures.owned)
+                ]))
+        | inr (inr (inl way)) ↦
+            let same : known.match-proj.self.types.old ≡ way.borrow-layout-in-Further.new = grind_qf in
+            rw (same, way.cur_ty-is)
+              (way.layout-in-Further.ensures.value.owns _ known.loop-proj.invariant.owned)
+        | inr (inr (inr way)) ↦ rw (way.self-is, way.cur_ty-is) known.loop-proj.invariant.owned
+      ];
+    }
+
+pub emit-impl-FnCtx-a-b-make_storage-layout-requires :
+    goal.emit-impl-FnCtx-a-b-make_storage-layout-requires-goal
+emit-impl-FnCtx-a-b-make_storage-layout-requires known =
+    let owned = known.resolve_ty-c.ensures.owned known.args.self.old.types.old known.requires.ready.env in
+    rw known.in_ok-c.is at owned
