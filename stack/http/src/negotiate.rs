@@ -283,7 +283,11 @@ fn media_match(
     }
     // Every parameter of the range must be present in the offer.
     for (name, value) in &element.params {
-        if !offer_params.iter().any(|(n, v)| n.eq_ignore_ascii_case(name) && v == value) {
+        // Charset names are case-insensitive (RFC 9110 section 8.3.2).
+        let charset = name.eq_ignore_ascii_case("charset");
+        if !offer_params.iter().any(|(n, v)| {
+            n.eq_ignore_ascii_case(name) && if charset { v.eq_ignore_ascii_case(value) } else { v == value }
+        }) {
             return None;
         }
     }

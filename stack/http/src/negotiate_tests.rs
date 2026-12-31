@@ -79,6 +79,23 @@ fn accept_parameters_must_match_the_offer() {
 }
 
 #[test]
+fn charset_names_match_regardless_of_case() {
+    let accept = parse("text/plain; charset=UTF-8");
+    let offer = "text/plain; charset=utf-8";
+    assert_eq!(choose_media(&accept, &[offer]), Some(offer));
+    assert_eq!(media_weight(&accept, "text/plain; charset=us-ascii"), w(0));
+
+    let accept = parse("multipart/mixed; boundary=Part");
+    assert_eq!(media_weight(&accept, "multipart/mixed; boundary=part"), w(0));
+}
+
+#[test]
+fn a_refused_charset_beats_a_wildcard() {
+    let accept = parse(r#"text/plain; CHARSET="UTF-8";q=0, text/*"#);
+    assert_eq!(media_weight(&accept, "text/plain; charset=utf-8"), w(0));
+}
+
+#[test]
 fn the_rfc_accept_encoding_example_handles_identity_and_wildcard() {
     let accept = parse("gzip, identity;q=0.5, *;q=0");
     assert_eq!(encoding_weight(&accept, "gzip"), w(1000));
