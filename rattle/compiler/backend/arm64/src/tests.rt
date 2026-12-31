@@ -636,6 +636,15 @@ fn a_signal_mask_is_passed_to_arm64_linux_as_it_is() {
 }
 
 #[test]
+fn each_call_about_the_scheduler_is_passed_to_arm64_linux_as_it_is() {
+    for (name, number) in [("ioprio_get", 31), ("sched_getscheduler", 120), ("sched_getparam", 121),
+        ("sched_get_priority_max", 125), ("sched_get_priority_min", 126), ("sched_rr_get_interval", 127),
+        ("getcpu", 168), ("sched_getattr", 275)] {
+        assert_eq!(linux_runtime::emit_syscall(name).words[..], [movz(X8, number, 0), svc(0), RET]);
+    }
+}
+
+#[test]
 fn kill_translates_the_signal_and_not_the_process() {
     let b = emit_syscall("kill");
     assert!(b.failure().is_none());
