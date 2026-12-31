@@ -5,8 +5,7 @@
 `cross`, on x86-64, builds for both and runs the x86-64 programs. `arm`, on ARM64, runs the programs that came from
 there, builds all of them again, runs those too, and compares. Run it from the root of the repository.
 
-A program that names x86_64-linux as its only target can't be built for ARM64. It stays in the list as not built, and
-a copy without that line, `NAME, no targets line`, is measured beside it on both machines.
+`others` and `unclaimed` name x86_64-linux as their only target. The steps used here don't look at that line.
 """
 import json
 import os
@@ -32,8 +31,6 @@ OUT = Path('programs').resolve()
 WORK = Path('rattle/build').resolve()
 HOST = WORK / 'stage1/bootstrap'
 STD = graph.all_crates('library/std')
-TARGETS_LINE = '#![targets("x86_64-linux")]\n'
-COPY = ', no targets line'
 RUNS = 3
 
 
@@ -50,12 +47,6 @@ def cases():
         source = file.parent / 'src/main.rt'
         test['expected'] = (file.parent / test['output']).read_text() if 'output' in test else ''
         found[test['name']] = source, test
-        text = source.read_text()
-        if TARGETS_LINE in text:
-            copy = WORK / 'copies' / test['name'] / 'src/main.rt'
-            copy.parent.mkdir(parents=True, exist_ok=True)
-            copy.write_text(text.replace(TARGETS_LINE, ''))
-            found[test['name'] + COPY] = copy, test
     return found
 
 
@@ -95,11 +86,13 @@ def build_all(compiler, target, label):
 
     rows = {}
     for name, (source, test) in cases().items():
-        crate, program = test['name'], programs / name
-        words, compile_step, output = compile_crate(crate, source, ['core', 'std'])
+        program = programs / name
+        words, compile_step, output = compile_crate(name, source, ['core', 'std'])
+        if not test.get('proved', True):  # as crate_words in bazel/proofs.bzl
+            words += ['--lossy-casts', name]
         try:
             command(*compile_step, *words, '--output', output, source)
-            command(compiler, 'arm64-link' if arm else 'link', '--unproved', *common, *library, '--crate-name', crate,
+            command(compiler, 'arm64-link' if arm else 'link', '--unproved', *common, *library, '--crate-name', name,
                     '--output', program, *(work / f'{build.crate_name(it)}.{step}' for it in STD), output)
             check_elf(program, target)
             rows[name] = {'built': True}
@@ -194,5 +187,5 @@ def arm():
 
 if __name__ == '__main__':
     OUT.mkdir(exist_ok=True)
-    assert len([name for name in cases() if not name.endswith(COPY)]) == 8
+    assert len(cases()) == 8
     {'cross': cross, 'arm': arm}[sys.argv[1]]()
