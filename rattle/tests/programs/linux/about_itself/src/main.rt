@@ -58,10 +58,10 @@ fn users_and_groups() {
     println!("one place too few is refused, if there are two groups: {is_refused}");
 }
 
-/// Linux's call answers 20 less the nice value. The test has to start with one of 0 to 5, and zsh gives a job in the
-/// background 5.
+/// Linux's call answers 20 less the nice value. The test has to start with one of 5 or less: zsh gives a job in the
+/// background 5, and on GitHub's Mac it seems to be below 0.
 fn priorities() {
-    println!("at the start: {}", (15..=20).contains(&linux::getpriority(0, 0)));
+    println!("at the start: {}", (15..=40).contains(&linux::getpriority(0, 0)));
     println!("nice 5: {}, then {}", linux::setpriority(0, 0, 5), linux::getpriority(0, 0));
     println!("its group: {}", linux::getpriority(1, 0));
     // The highest of all the user's processes, so at least this one's.
