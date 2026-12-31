@@ -1,0 +1,19 @@
+ready, 5 s: 1, set true, the rest is whole: true, as expected: true
+ready, 1 s and 2500000 us: 1, set true, the rest is whole: true, as expected: true
+ready, no time: 1, set true, the timeout is as it was
+ready, -1 s and 1000000 us: 1, set true, the timeout is as it was
+empty, 20000 us: 0, set false, the rest is whole: true, as expected: true
+empty, no time: 0, set false, the timeout is as it was
+-1 us: -22, set true, the timeout is as it was
+-1500000 us: -22, set true, the timeout is as it was
+2 s and -1500000 us: -22, set true, the timeout is as it was
+-1 s: -22, set true, the timeout is as it was
+the last second: 1, set true, the rest is whole: true, as expected: false
+past the last second: -22, set true, the timeout is as it was
+closed, 5 s: -9, set true, the rest is whole: true, as expected: true
+ready, no timeout: 1
+fewer than none: -22
+and the rest: true
+gettimeofday: 0, zone [0, 0, 0, 0, 0, 0, 0, 0]
+within a second of the clock: true
+microseconds: true

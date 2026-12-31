@@ -1,0 +1,73 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+//! What `select` answers and leaves in its timeout, for each kind of timeout. The same on x86-64 and ARM64.
+
+#![dialect(Rust)]
+
+use std::os::linux;
+
+fn time(seconds: i64, micros: i64) -> [u8; 16] {
+    let mut it = [0u8; 16];
+    it[..8].copy_from_slice(&seconds.to_le_bytes());
+    it[8..].copy_from_slice(&micros.to_le_bytes());
+    it
+}
+
+fn word(bytes: &[u8]) -> i64 {
+    let mut it = [0u8; 8];
+    it.copy_from_slice(bytes);
+    i64::from_le_bytes(it)
+}
+
+/// Asks about one descriptor. `least` and `most` are microseconds that may be left.
+fn ask(what: &str, descriptor: usize, before: (i64, i64), least: i64, most: i64) {
+    let mut reads = [0u8; 128];
+    reads[descriptor / 8] = 1 << (descriptor % 8);
+    let mut left = time(before.0, before.1);
+    let answer = linux::select(1024, &mut reads, &mut [0; 128], &mut [0; 128], Some(&mut left));
+    let (seconds, micros) = (word(&left[..8]), word(&left[8..]));
+    let is_whole = (0..1_000_000).contains(&micros);
+    let is_between = (least..=most).contains(&(seconds.wrapping_mul(1_000_000).wrapping_add(micros)));
+    print!("{what}: {answer}, set {}, ", reads[descriptor / 8] != 0);
+    if (seconds, micros) == before {
+        println!("the timeout is as it was");
+    } else {
+        println!("the rest is whole: {is_whole}, as expected: {is_between}");
+    }
+}
+
+fn main() {
+    let mut ends = [0u8; 8];
+    assert_eq!(linux::pipe(&mut ends), 0);
+    let (full, writer) = (ends[0] as usize, ends[4] as u32);
+    assert_eq!(linux::write(writer, b"hi"), 2);
+    assert_eq!(linux::pipe(&mut ends), 0);
+    let empty = ends[0] as usize;
+
+    ask("ready, 5 s", full, (5, 0), 4_000_000, 4_999_999);
+    ask("ready, 1 s and 2500000 us", full, (1, 2_500_000), 3_000_000, 3_499_999);
+    ask("ready, no time", full, (0, 0), 0, 0);
+    ask("ready, -1 s and 1000000 us", full, (-1, 1_000_000), 0, 0);
+    ask("empty, 20000 us", empty, (0, 20_000), 0, 0);
+    ask("empty, no time", empty, (0, 0), 0, 0);
+    ask("-1 us", full, (0, -1), 0, 0);
+    ask("-1500000 us", full, (0, -1_500_000), 0, 0);
+    ask("2 s and -1500000 us", full, (2, -1_500_000), 0, 0);
+    ask("-1 s", full, (-1, 0), 0, 0);
+    ask("the last second", full, (i64::MAX, 999_999), 0, 0);
+    ask("past the last second", full, (i64::MAX, 1_000_000), 0, 0);
+    ask("closed, 5 s", 900, (5, 0), 4_000_000, 4_999_999);
+
+    let mut reads = [0u8; 128];
+    reads[full / 8] = 1 << (full % 8);
+    println!("ready, no timeout: {}", linux::select(1024, &mut reads, &mut [0; 128], &mut [0; 128], None));
+    let mut left = time(5, 0);
+    println!("fewer than none: {}", linux::select(-1i32 as u32, &mut [0; 128], &mut [0; 128], &mut [0; 128], Some(&mut left)));
+    println!("and the rest: {}", word(&left[..8]) == 4);
+
+    let (mut day, mut zone, mut clock) = ([0xaau8; 16], [0xaau8; 8], [0u8; 16]);
+    println!("gettimeofday: {}, zone {zone:?}", linux::gettimeofday(&mut day, &mut zone));
+    assert_eq!(linux::clock_gettime(0, &mut clock), 0);
+    println!("within a second of the clock: {}", (0..=1).contains(&(word(&clock[..8]) - word(&day[..8]))));
+    println!("microseconds: {}", (0..1_000_000).contains(&word(&day[8..])));
+}
