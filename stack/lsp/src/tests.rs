@@ -1418,6 +1418,7 @@ fn a_goal_has_a_hover_and_an_action_that_adds_its_answer() {
     assert!(answer.contains(r#""newText":"from RattleGenerated.Prelude use ThisTarget\nmod proofs"#), "{answer}");
     assert!(answer.contains(r#"f-overflow_add-result known = grind_qf\n"}]"#), "{answer}");
     assert!(editor.ask("textDocument/codeAction", &range(2, 2)).contains(r#""result":[]"#), "no goal there");
+    assert!(editor.ask("textDocument/codeAction", &range(0, 1)).contains(r#""result":[]"#), "the range ends before the goal line");
     assert!(editor.ask("textDocument/codeAction", &range(0, 5)).contains("Add the answer"), "a range over the line counts");
 
     // With a file that is there, the imports go after its `mod` line and the rest to its end.
