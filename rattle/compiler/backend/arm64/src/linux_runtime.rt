@@ -183,6 +183,9 @@ const SYS_PIDFD_OPEN: u32 = 434;
 const SYS_CLOSE_RANGE: u32 = 436;
 const SYS_FACCESSAT2: u32 = 439;
 const SYS_EPOLL_PWAIT2: u32 = 441;
+const SYS_LANDLOCK_CREATE_RULESET: u32 = 444;
+const SYS_LANDLOCK_ADD_RULE: u32 = 445;
+const SYS_LANDLOCK_RESTRICT_SELF: u32 = 446;
 const SYS_FCHMODAT2: u32 = 452;
 
 // Linux ABI constants (verified on linux/arm64 kernel headers)
@@ -753,6 +756,9 @@ fn lookup_direct_syscall(name: &str) -> Option<u32> {
         "rt_sigprocmask" | "rt_sigprocmask_block" => Some(SYS_RT_SIGPROCMASK),
         "pidfd_open" => Some(SYS_PIDFD_OPEN),
         "memfd_create" => Some(SYS_MEMFD_CREATE),
+        "landlock_create_ruleset" => Some(SYS_LANDLOCK_CREATE_RULESET),
+        "landlock_add_rule_path_beneath" | "landlock_add_rule_net_port" => Some(SYS_LANDLOCK_ADD_RULE),
+        "landlock_restrict_self" => Some(SYS_LANDLOCK_RESTRICT_SELF),
         "statfs" => Some(SYS_STATFS),
         "fstatfs" => Some(SYS_FSTATFS),
         "socket" => Some(SYS_SOCKET),

@@ -611,6 +611,15 @@ fn a_signal_action_is_passed_to_arm64_linux_as_it_is() {
     assert_eq!(linux_runtime::emit_syscall("rt_sigaction").words[..], [movz(X8, 134, 0), svc(0), RET]);
 }
 
+/// Both kinds of rule are one call. Its second argument says which.
+#[test]
+fn each_landlock_call_is_passed_to_arm64_linux_as_it_is() {
+    for (name, number) in [("landlock_create_ruleset", 444), ("landlock_add_rule_path_beneath", 445),
+        ("landlock_add_rule_net_port", 445), ("landlock_restrict_self", 446)] {
+        assert_eq!(linux_runtime::emit_syscall(name).words[..], [movz(X8, number, 0), svc(0), RET]);
+    }
+}
+
 #[test]
 fn a_signal_mask_is_passed_to_arm64_linux_as_it_is() {
     assert_eq!(linux_runtime::emit_syscall("rt_sigprocmask").words[..], [movz(X8, 135, 0), svc(0), RET]);
