@@ -63,7 +63,7 @@ rattle_binary(
     ],
 )
 
-# Not in //compiler:proved yet: four functions have no row in specs/Allows.antt.
+# This needs only the crate's own theorem. The verdict also needs those of all crates below it.
 theorem_test(
     name = "rattle_test",
     tags = ["manual"],
