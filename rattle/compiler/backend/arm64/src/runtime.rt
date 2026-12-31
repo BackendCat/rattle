@@ -696,6 +696,27 @@ fn answer_enosys(b: &mut CodeBuf) {
     b.emit(RET);
 }
 
+/// For `getpriority` and `setpriority`: X0 has to be a process, a group or a user (0 to 2), since Darwin has more kinds
+/// than Linux, 3 for a thread among them. A negative X1 is no process or group on Linux, and EINVAL on Darwin. As a user it
+/// can be somebody on Linux; Darwin can't be asked, and nobody is the nearer answer.
+fn refuse_unknown_priority(b: &mut CodeBuf, refused: usize, missing: usize) {
+    b.emit(uxt(Width::B32, X0, X0));
+    b.emit(cmp_imm(X0, 2));
+    b.b_cond(Cond::Hi, refused);
+    b.emit(sxt(Width::B32, X1, X1));
+    b.emit(cmp_imm(X1, 0));
+    b.b_cond(Cond::Lt, missing);
+}
+
+fn answer_unknown_priority(b: &mut CodeBuf, refused: usize, missing: usize) {
+    b.bind(refused);
+    b.emit(movn(X0, 21, 0)); // -22 (-EINVAL)
+    b.emit(RET);
+    b.bind(missing);
+    b.emit(movn(X0, 2, 0)); // -3 (-ESRCH)
+    b.emit(RET);
+}
+
 /// X9 holds Darwin's number of a device, and then Linux's, as its makedev gives.
 fn map_device(b: &mut CodeBuf) {
     b.emit(movz(X11, 0xFF, 0));
@@ -1619,6 +1640,108 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             leave(&mut b);
             b.bind(refused);
             answer_enosys(&mut b);
+        }
+        CallKind::ThreeIds(is_user) => {
+            // Darwin has no such call. The kernel's record of a process has all six numbers (`struct proc_bsdinfo` of
+            // `sys/proc_info.h`, 136 bytes): the effective ones at 20 and 24, the real ones at 28 and 32, the saved
+            // ones at 36 and 40.
+            let failed = b.new_label();
+            let end = b.new_label();
+            enter(&mut b);
+            b.emit(mov_reg(X19, X0));
+            b.emit(mov_reg(X20, X1));
+            b.emit(mov_reg(X21, X2));
+            b.emit(sub_imm(SP, SP, 144));
+            b.call_import(IMP_GETPID);
+            b.emit(movz(X1, 3, 0)); // PROC_PIDTBSDINFO
+            b.emit(movz(X2, 0, 0));
+            b.emit(mov_sp(X3, SP));
+            b.emit(movz(X4, 136, 0));
+            b.call_import(IMP_PROC_PIDINFO);
+            b.emit(uxt(Width::B32, X0, X0));
+            b.emit(cmp_imm(X0, 136));
+            b.b_cond(Cond::Ne, failed);
+            let places = if is_user { [7, 5, 9] } else { [8, 6, 10] };
+            for (pointer, place) in [X19, X20, X21].into_iter().zip(places) {
+                b.emit(ldr_uoff(Width::B32, X9, SP, place));
+                b.emit(str_uoff(Width::B32, X9, pointer, 0));
+            }
+            b.emit(movz(X0, 0, 0));
+            b.b(end);
+            b.bind(failed);
+            b.emit(movn(X0, 0, 0)); // it sets errno
+            check_posix_error(&mut b);
+            b.bind(end);
+            b.emit(add_imm(SP, SP, 144));
+            leave(&mut b);
+        }
+        CallKind::Getpriority => {
+            // Linux's call gives 20 less the nice value, 1 to 40, so that no answer looks like an error. libc on Darwin
+            // gives the nice value itself, and -1 is one of those: only errno tells. Darwin goes up to 20, and Linux to 19.
+            let refused = b.new_label();
+            let missing = b.new_label();
+            let number = b.new_label();
+            let done = b.new_label();
+            refuse_unknown_priority(&mut b, refused, missing);
+            enter(&mut b);
+            b.emit(mov_reg(X19, X0));
+            b.emit(mov_reg(X20, X1));
+            b.call_import(IMP_ERROR);
+            b.emit(str_uoff(Width::B32, XZR, X0, 0));
+            b.emit(mov_reg(X0, X19));
+            b.emit(mov_reg(X1, X20));
+            b.call_import(IMP_GETPRIORITY);
+            b.emit(sxt(Width::B32, X19, X0));
+            b.emit(cmn_imm(X19, 1));
+            b.b_cond(Cond::Ne, number);
+            b.call_import(IMP_ERROR);
+            b.emit(ldr_uoff(Width::B32, X0, X0, 0));
+            b.cbz(X0, number);
+            map_errno(&mut b);
+            b.emit(neg_reg(X0, X0));
+            b.b(done);
+            b.bind(number);
+            b.emit(movz(X9, 20, 0));
+            b.emit(sub_reg(X0, X9, X19));
+            b.emit(movz(X9, 1, 0));
+            b.emit(cmp_reg(X0, X9));
+            b.emit(csel(X0, X0, X9, Cond::Ge));
+            b.bind(done);
+            leave(&mut b);
+            answer_unknown_priority(&mut b, refused, missing);
+        }
+        CallKind::Setpriority => {
+            // Linux cuts a nice value above 19 to 19, and Darwin to 20. Below -20 both cut it to -20.
+            let refused = b.new_label();
+            let missing = b.new_label();
+            refuse_unknown_priority(&mut b, refused, missing);
+            b.emit(sxt(Width::B32, X2, X2));
+            b.emit(movz(X9, 19, 0));
+            b.emit(cmp_reg(X2, X9));
+            b.emit(csel(X2, X2, X9, Cond::Le));
+            b.emit(stp_pre(FP, LR, SP, -2));
+            b.emit(mov_sp(FP, SP));
+            b.call_import(IMP_SETPRIORITY);
+            check_int_error(&mut b);
+            b.emit(ldp_post(FP, LR, SP, 2));
+            b.emit(RET);
+            answer_unknown_priority(&mut b, refused, missing);
+        }
+        CallKind::Getrusage => {
+            // The fields and their places are the same, but Darwin gives the most memory (`ru_maxrss`) in bytes, where
+            // Linux gives KiB. Darwin's microseconds have four bytes of Linux's eight, and the kernel clears the other
+            // four, as measured on macOS 15.3.1 and 26.2. Linux's RUSAGE_THREAD (1) is EINVAL on Darwin.
+            let done = b.new_label();
+            enter(&mut b);
+            b.emit(mov_reg(X19, X1));
+            b.call_import(IMP_GETRUSAGE);
+            check_int_error(&mut b);
+            b.cbnz(X0, done);
+            b.emit(ldr_uoff(Width::B64, X9, X19, 4));
+            b.emit(lsr_imm(X9, X9, 10));
+            b.emit(str_uoff(Width::B64, X9, X19, 4));
+            b.bind(done);
+            leave(&mut b);
         }
         CallKind::Sigaction => {
             // Only the default action, which is all zeros on Linux, and without the old one. Any other would need

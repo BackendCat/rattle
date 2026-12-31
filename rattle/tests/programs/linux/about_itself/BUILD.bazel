@@ -1,0 +1,14 @@
+# Copyright 2026 Rattle Foundation contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+# The output was written by hand. It is the same on x86-64 Linux and on macOS. The ARM64 Linux backend lacks these calls.
+program_test(
+    name = "about_itself",
+    interpret = False,
+    optimize_too = True,
+    output = "expected.txt",
+    proved = False,
+    deps = ["//library/std"],
+)
