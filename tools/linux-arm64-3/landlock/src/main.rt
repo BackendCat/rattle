@@ -1,0 +1,96 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A program limits itself to one folder and one port with Landlock, and then tries the others.
+
+#![dialect(Rust)]
+
+use std::env;
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::os::linux;
+
+const WORKING_DIRECTORY: u32 = 0xffff_ff9c;
+/// O_PATH, O_DIRECTORY and O_CLOEXEC, with the numbers of x86-64.
+const FOLDER_ONLY: u32 = 0x20_0000 + 0x1_0000 + 0x8_0000;
+/// Write and read a file, read a folder, remove and make files, make folders.
+const FILES: u64 = 0x2 + 0x4 + 0x8 + 0x20 + 0x100 + 0x80;
+const BIND: u64 = 1;
+const PATH_BENEATH: u32 = 1;
+const NET_PORT: u32 = 2;
+const PR_SET_NO_NEW_PRIVS: u32 = 38;
+
+/// 0, or the raw error number.
+fn code<T>(result: io::Result<T>) -> i32 {
+    match result {
+        Ok(_) => 0,
+        Err(error) => error.raw_os_error().unwrap_or(-1),
+    }
+}
+
+fn path_rule(allowed: u64, folder: u32) -> [u8; 12] {
+    let mut it = [0u8; 12];
+    it[..8].copy_from_slice(&allowed.to_le_bytes());
+    it[8..].copy_from_slice(&folder.to_le_bytes());
+    it
+}
+
+fn two(first: u64, second: u64) -> [u8; 16] {
+    let mut it = [0u8; 16];
+    it[..8].copy_from_slice(&first.to_le_bytes());
+    it[8..].copy_from_slice(&second.to_le_bytes());
+    it
+}
+
+/// Binds a new TCP socket to this port of 127.0.0.1.
+fn bind(port: u16) -> isize {
+    let socket = linux::socket(2, 1, 0);
+    assert!(socket >= 0);
+    let [high, low] = port.to_be_bytes();
+    linux::bind(socket as u32, Some(&[2, 0, high, low, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]), 16)
+}
+
+fn try_all(when: &str) {
+    println!("{when}: read inside {}, outside {}", code(fs::read("inside/file")), code(fs::read("outside/file")));
+    println!("{when}: through the parent {}", code(fs::read("inside/../outside/file")));
+    println!("{when}: write inside {}, outside {}", code(fs::write("inside/file", "new")), code(fs::write("outside/file", "new")));
+    println!("{when}: a new folder inside {}, outside {}", code(fs::create_dir("inside/folder")), code(fs::create_dir("outside/folder")));
+    println!("{when}: list inside {}, outside {}", code(fs::read_dir("inside")), code(fs::read_dir("outside")));
+}
+
+fn main() -> io::Result<()> {
+    env::set_current_dir(env::args().nth(1).unwrap())?;
+    for folder in ["inside", "outside"] {
+        fs::create_dir(folder)?;
+        fs::write(format!("{folder}/file"), "old")?;
+    }
+    try_all("before");
+    for folder in ["inside", "outside"] {
+        fs::remove_dir(format!("{folder}/folder"))?;
+    }
+    println!("before: ports {} {}", bind(4001), bind(4002));
+    let mut opened = File::open("outside/file")?;
+
+    let rules = linux::landlock_create_ruleset(Some(&two(FILES, BIND)), 16, 0);
+    println!("rules: {}", rules >= 0);
+    println!("rules with an unknown right: {}", linux::landlock_create_ruleset(Some(&two(1 << 60, 0)), 16, 0));
+    let rules = rules as u32;
+    let folder = linux::openat(WORKING_DIRECTORY, b"inside\0", FOLDER_ONLY, 0);
+    println!("folder: {}", folder >= 0);
+    let add = |rule: &[u8]| linux::landlock_add_rule_path_beneath(rules, PATH_BENEATH, Some(rule), 0);
+    println!("allow the folder: {}", add(&path_rule(FILES, folder as u32)));
+    println!("allow a right that the rules don't limit: {}", add(&path_rule(1, folder as u32)));
+    println!("allow a closed descriptor: {}", add(&path_rule(FILES, 900)));
+    let allow_port = |port: u64| linux::landlock_add_rule_net_port(rules, NET_PORT, Some(&two(BIND, port)), 0);
+    println!("allow a port: {}, one that is too large: {}", allow_port(4003), allow_port(65536));
+    println!("no new privileges: {}", linux::prctl_set_no_new_privs(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0));
+    println!("restrict with no rules: {}", linux::landlock_restrict_self(900, 0));
+    println!("restrict: {}", linux::landlock_restrict_self(rules, 0));
+
+    try_all("after");
+    println!("after: ports {} {}", bind(4003), bind(4004));
+    let mut text = String::new();
+    opened.read_to_string(&mut text)?;
+    println!("after: the file that was open before: {text}");
+    Ok(())
+}

@@ -1,0 +1,60 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a thread asks about its place in the scheduler. Each buffer starts full of 0xaa, so a field that a call leaves
+//! alone shows.
+
+#![dialect(Rust)]
+
+use std::os::linux;
+
+const SELF: u32 = 0;
+const NOBODY: u32 = 0x7fff_fff0;
+const NEGATIVE: u32 = 0xffff_ffff;
+const OF_A_PROCESS: u32 = 1;
+
+fn word(bytes: &[u8], at: usize) -> u32 {
+    let mut it = [0u8; 4];
+    it.copy_from_slice(&bytes[at..at + 4]);
+    u32::from_le_bytes(it)
+}
+
+fn main() {
+    let policy = linux::sched_getscheduler(SELF);
+    println!("policy: {policy}, nobody's {}, negative {}", linux::sched_getscheduler(NOBODY), linux::sched_getscheduler(NEGATIVE));
+
+    let mut priority = [0xaau8; 4];
+    println!("priority: {} {}", linux::sched_getparam(SELF, &mut priority), word(&priority, 0));
+    println!("nobody's: {}", linux::sched_getparam(NOBODY, &mut priority));
+
+    for policy in 0..8 {
+        println!("policy {policy}: from {} to {}", linux::sched_get_priority_min(policy), linux::sched_get_priority_max(policy));
+    }
+
+    let mut slice = [0xaau8; 16];
+    let answer = linux::sched_rr_get_interval(SELF, &mut slice);
+    // In seconds and nanoseconds, by the machine's number of processors.
+    let is_short = word(&slice, 0) == 0 && word(&slice, 4) == 0 && word(&slice, 8) < 1_000_000_000 && word(&slice, 12) == 0;
+    println!("time slice: {answer}, less than a second: {is_short}, nobody's {}", linux::sched_rr_get_interval(NOBODY, &mut slice));
+
+    // Size, policy, flags in 8 bytes, nice value, priority.
+    let mut all = [0xaau8; 56];
+    let answer = linux::sched_getattr(SELF, Some(&mut all[..48]), 48, 0);
+    println!("sched_getattr: {answer}, size {}, policy as before: {}", word(&all, 0), word(&all, 4) as isize == policy);
+    println!("nice value {}, priority {}, the rest is left alone: {}", word(&all, 16), word(&all, 20), all[48..] == [0xaa; 8]);
+    println!("no room: {}", linux::sched_getattr(SELF, None, 0, 0));
+    println!("too little room: {}", linux::sched_getattr(SELF, Some(&mut all[..47]), 47, 0));
+    println!("an unknown flag: {}", linux::sched_getattr(SELF, Some(&mut all), 56, 1 << 31));
+    println!("nobody's: {}", linux::sched_getattr(NOBODY, Some(&mut all), 56, 0));
+
+    let (mut processor, mut node, mut allowed) = ([0xaau8; 4], [0xaau8; 4], [0u8; 1024]);
+    println!("getcpu: {}", linux::getcpu(&mut processor, &mut node));
+    assert!(linux::sched_getaffinity(SELF, 1024, &mut allowed) > 0);
+    let processor = word(&processor, 0) as usize;
+    let is_allowed = processor < 8192 && allowed[processor / 8] >> (processor % 8) & 1 == 1;
+    println!("a processor that it may run on: {is_allowed}, a node: {}", word(&node, 0) < 1024);
+
+    let answer = linux::ioprio_get(OF_A_PROCESS, SELF);
+    let nobody = linux::ioprio_get(OF_A_PROCESS, NOBODY);
+    println!("I/O priority: {}, nobody's {nobody}, of what: {}", answer >= 0, linux::ioprio_get(9, SELF));
+}

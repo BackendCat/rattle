@@ -1,0 +1,37 @@
+setxattr: 0
+lsetxattr: 0
+lsetxattr, a link: -1
+fsetxattr: 0
+setxattrat: 0
+setxattrat, a link: -1
+no value: 0
+getxattr: 5 first
+lgetxattr: 6 second
+lgetxattr, a link: -61 
+fgetxattr: 5 third
+getxattrat: 6 fourth
+getxattrat, a link: -61 
+no value: 0 
+create one that is there: -17
+replace one that is not: -61
+the same with setxattrat: -61
+replace: 0
+replaced: 7 changed
+too little room: -34 
+the same with getxattrat: -34 
+a name that is not there: -61 
+a file that is not there: -2 
+a kind that is not there: -95
+listxattr: user.empty user.four user.one user.three user.two
+llistxattr, a link: 
+removexattr: 0
+llistxattr: user.empty user.four user.three user.two
+lremovexattr, a link: -1
+lremovexattr: 0
+flistxattr: user.empty user.four user.three
+fremovexattr: 0
+listxattrat: user.empty user.four
+removexattrat: 0
+removexattrat, again: -61
+removexattr, no such name: -61
+left: user.empty

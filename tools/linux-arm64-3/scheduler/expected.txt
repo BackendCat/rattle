@@ -1,0 +1,21 @@
+policy: 0, nobody's -3, negative -22
+priority: 0 0
+nobody's: -3
+policy 0: from 0 to 0
+policy 1: from 1 to 99
+policy 2: from 1 to 99
+policy 3: from 0 to 0
+policy 4: from -22 to -22
+policy 5: from 0 to 0
+policy 6: from 0 to 0
+policy 7: from 0 to 0
+time slice: 0, less than a second: true, nobody's -3
+sched_getattr: 0, size 48, policy as before: true
+nice value 0, priority 0, the rest is left alone: true
+no room: -22
+too little room: -22
+an unknown flag: -22
+nobody's: -3
+getcpu: 0
+a processor that it may run on: true, a node: true
+I/O priority: true, nobody's -3, of what: -22

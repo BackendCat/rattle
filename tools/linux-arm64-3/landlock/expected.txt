@@ -1,0 +1,23 @@
+before: read inside 0, outside 0
+before: through the parent 0
+before: write inside 0, outside 0
+before: a new folder inside 0, outside 0
+before: list inside 0, outside 0
+before: ports 0 0
+rules: true
+rules with an unknown right: -22
+folder: true
+allow the folder: 0
+allow a right that the rules don't limit: -22
+allow a closed descriptor: -9
+allow a port: 0, one that is too large: -22
+no new privileges: 0
+restrict with no rules: -9
+restrict: 0
+after: read inside 0, outside 13
+after: through the parent 13
+after: write inside 0, outside 13
+after: a new folder inside 0, outside 13
+after: list inside 0, outside 13
+after: ports 0 -13
+after: the file that was open before: new

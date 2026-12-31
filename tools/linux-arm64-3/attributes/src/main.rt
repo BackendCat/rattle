@@ -1,0 +1,89 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Sets, reads, lists and removes `user.` attributes with each of the 16 calls. The file system must keep them.
+
+#![dialect(Rust)]
+
+use std::env;
+use std::fs::{self, File};
+use std::io;
+use std::os::fd::AsRawFd;
+use std::os::linux;
+use std::os::unix::fs::symlink;
+
+const WORKING_DIRECTORY: u32 = 0xffff_ff9c;
+const NOT_THE_TARGET: u32 = 0x100;
+const CREATE: u32 = 1;
+const REPLACE: u32 = 2;
+
+/// The answer of a call that reads, and the bytes that it gave.
+fn show(what: &str, call: impl FnOnce(&mut [u8]) -> isize) {
+    let mut room = [0xaau8; 64];
+    let answer = call(&mut room);
+    let size = if answer > 0 { answer as usize } else { 0 };
+    assert!(room[size..].iter().all(|it| *it == 0xaa));
+    println!("{what}: {answer} {}", String::from_utf8_lossy(&room[..size]));
+}
+
+/// The `user.` names in a list. The system may have added others.
+fn list(what: &str, call: impl FnOnce(&mut [u8]) -> isize) {
+    let mut room = [0u8; 4096];
+    let answer = call(&mut room);
+    assert!(answer >= 0, "{answer}");
+    let text = String::from_utf8_lossy(&room[..answer as usize]).into_owned();
+    let mut names: Vec<&str> = text.split('\0').filter(|name| name.starts_with("user.")).collect();
+    names.sort();
+    println!("{what}: {}", names.join(" "));
+}
+
+fn main() -> io::Result<()> {
+    env::set_current_dir(env::args().nth(1).unwrap())?;
+    fs::write("file", "text")?;
+    symlink("file", "link")?;
+    let file = File::open("file")?;
+    let descriptor = file.as_raw_fd() as u32;
+    let here = WORKING_DIRECTORY;
+
+    println!("setxattr: {}", linux::setxattr(b"link\0", b"user.one\0", Some(b"first"), 5, 0));
+    println!("lsetxattr: {}", linux::lsetxattr(b"file\0", b"user.two\0", Some(b"second"), 6, 0));
+    println!("lsetxattr, a link: {}", linux::lsetxattr(b"link\0", b"user.two\0", Some(b"second"), 6, 0));
+    println!("fsetxattr: {}", linux::fsetxattr(descriptor, b"user.three\0", Some(b"third"), 5, 0));
+    println!("setxattrat: {}", linux::setxattrat(here, b"file\0", 0, b"user.four\0", b"fourth", 0));
+    println!("setxattrat, a link: {}", linux::setxattrat(here, b"link\0", NOT_THE_TARGET, b"user.four\0", b"fourth", 0));
+    println!("no value: {}", linux::setxattr(b"file\0", b"user.empty\0", None, 0, 0));
+
+    show("getxattr", |room| linux::getxattr(b"link\0", b"user.one\0", room));
+    show("lgetxattr", |room| linux::lgetxattr(b"file\0", b"user.two\0", room));
+    show("lgetxattr, a link", |room| linux::lgetxattr(b"link\0", b"user.two\0", room));
+    show("fgetxattr", |room| linux::fgetxattr(descriptor, b"user.three\0", room));
+    show("getxattrat", |room| linux::getxattrat(here, b"link\0", 0, b"user.four\0", room));
+    show("getxattrat, a link", |room| linux::getxattrat(here, b"link\0", NOT_THE_TARGET, b"user.four\0", room));
+    show("no value", |room| linux::getxattr(b"file\0", b"user.empty\0", room));
+
+    println!("create one that is there: {}", linux::setxattr(b"file\0", b"user.one\0", Some(b"x"), 1, CREATE));
+    println!("replace one that is not: {}", linux::fsetxattr(descriptor, b"user.none\0", Some(b"x"), 1, REPLACE));
+    println!("the same with setxattrat: {}", linux::setxattrat(here, b"file\0", 0, b"user.none\0", b"x", REPLACE));
+    println!("replace: {}", linux::setxattrat(here, b"file\0", 0, b"user.one\0", b"changed", REPLACE));
+    show("replaced", |room| linux::getxattr(b"file\0", b"user.one\0", room));
+    show("too little room", |room| linux::getxattr(b"file\0", b"user.one\0", &mut room[..6]));
+    show("the same with getxattrat", |room| linux::getxattrat(here, b"file\0", 0, b"user.one\0", &mut room[..6]));
+    show("a name that is not there", |room| linux::getxattr(b"file\0", b"user.none\0", room));
+    show("a file that is not there", |room| linux::getxattr(b"none\0", b"user.one\0", room));
+    println!("a kind that is not there: {}", linux::setxattr(b"file\0", b"nobody.one\0", Some(b"x"), 1, 0));
+
+    list("listxattr", |room| linux::listxattr(b"link\0", room));
+    list("llistxattr, a link", |room| linux::llistxattr(b"link\0", room));
+    println!("removexattr: {}", linux::removexattr(b"link\0", b"user.one\0"));
+    list("llistxattr", |room| linux::llistxattr(b"file\0", room));
+    println!("lremovexattr, a link: {}", linux::lremovexattr(b"link\0", b"user.two\0"));
+    println!("lremovexattr: {}", linux::lremovexattr(b"file\0", b"user.two\0"));
+    list("flistxattr", |room| linux::flistxattr(descriptor, room));
+    println!("fremovexattr: {}", linux::fremovexattr(descriptor, b"user.three\0"));
+    list("listxattrat", |room| linux::listxattrat(here, b"file\0", 0, room));
+    println!("removexattrat: {}", linux::removexattrat(here, b"file\0", 0, b"user.four\0"));
+    println!("removexattrat, again: {}", linux::removexattrat(here, b"file\0", 0, b"user.four\0"));
+    println!("removexattr, no such name: {}", linux::removexattr(b"file\0", b"user.none\0"));
+    list("left", |room| linux::listxattr(b"file\0", room));
+    Ok(())
+}
