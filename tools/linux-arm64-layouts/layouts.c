@@ -1,12 +1,10 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 // The size of each struct that a call without code for ARM64 passes, and where its fields are.
-#define _GNU_SOURCE
-#include <fcntl.h>
+#include <asm/fcntl.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <time.h>
 #include <linux/capability.h>
 #include <linux/ioprio.h>
 #include <linux/landlock.h>
@@ -38,7 +36,6 @@ int main(void) {
     SIZE(struct sched_attr); AT(struct sched_attr, sched_runtime);
     SIZE(struct cachestat_range); SIZE(struct cachestat); AT(struct cachestat, nr_recently_evicted);
     SIZE(struct open_how); AT(struct open_how, mode); AT(struct open_how, resolve);
-    SIZE(struct file_handle); AT(struct file_handle, handle_type);
     SIZE(struct semid64_ds); AT(struct semid64_ds, sem_otime); AT(struct semid64_ds, sem_ctime); AT(struct semid64_ds, sem_nsems);
     SIZE(struct msqid64_ds); AT(struct msqid64_ds, msg_stime); AT(struct msqid64_ds, msg_qbytes); AT(struct msqid64_ds, msg_lrpid);
     SIZE(struct ipc64_perm); AT(struct ipc64_perm, mode); AT(struct ipc64_perm, seq);
