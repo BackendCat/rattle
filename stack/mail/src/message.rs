@@ -372,8 +372,9 @@ fn encode_address(header: &'static str, value: &str) -> Result<String, Error> {
 
 fn encode_phrase(header: &'static str, value: &str) -> Result<String, Error> {
     match angle_addr_start(value) {
-        // `Name <addr>`: encode the display name, keep the addr-spec.
-        Some(i) if value[i..].ends_with('>') && value[i..].is_ascii() => {
+        // A comment may follow the closing `>` (RFC 5322 section 3.4).
+        // `is_one_address` checks what follows it after the name is encoded.
+        Some(i) if value[i..].contains('>') && value[i..].is_ascii() => {
             let phrase = value[..i].trim();
             if phrase.is_empty() {
                 Ok(value[i..].to_string())

@@ -417,6 +417,15 @@ fn a_display_name_is_encoded_but_the_address_stays_as_is() {
 }
 
 #[test]
+fn a_comment_can_follow_an_address_with_an_encoded_name() {
+    let mut msg = basic_message();
+    msg.from = "Jos\u{e9} <jose@example.com> (work)".to_string();
+    let text = String::from_utf8(msg.build().unwrap()).unwrap();
+    let from = text.lines().find(|l| l.starts_with("From: ")).unwrap();
+    assert_eq!(from, format!("From: {} <jose@example.com> (work)", encoded_word("Jos\u{e9}")));
+}
+
+#[test]
 fn a_quoted_display_name_is_encoded_without_its_quotes() {
     // The quotes and escapes are how the name is written, not part of it: inside
     // an encoded-word a reader would show them.
@@ -1076,6 +1085,7 @@ fn an_address_value_that_adds_or_swallows_a_recipient_is_refused() {
         "(\") \"Jane <jane@example.com>, J\u{fc}rgen <j@example.com>",
         // Two addresses with only a space between them.
         "Jane <jane@example.com> eve@example.org",
+        "Jos\u{e9} <jose@example.com> jane@example.com",
         "Jane <jane@example.com> \"eve\"@example.org",
         "Jane <jane@example.com <eve@example.org>",
         "jane@example.com Eve <eve@example.org>",
