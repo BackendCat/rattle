@@ -143,6 +143,24 @@ done
 for option in '--feature ap/x' '--env ap/X=1' '--no-debug-assertions ap' '--edition ap/2021'; do
     refuses "isn't a crate of this build" build --unproved $option "core=$core" app=app.rt,core
 done
+for option in '--stack-size 65536' '--stack-size 16777216' '--table-space 1048576' '--foreign-stack 65536' '-O3 --profile core.rtc'; do
+    [[ $option =~ --[a-z-]+ ]]
+    says="an ARM64 program doesn't take \`${BASH_REMATCH[0]}\` yet"
+    for name in arm64-macos aarch64-linux; do
+        refuses "$says" build --unproved --target $name $option "core=$core" app=app.rt,core
+        refuses "$says" verdict --target $name $option app.theorem
+    done
+    # `arm64-link` takes no `-O3`, so it refuses `--profile` before that.
+    case $option in
+    *-stack* | *-space*)
+        refuses "$says" arm64-link --unproved $option core.mir app.mir
+        step lint sized --target arm64-macos $option --interface core.interface app.rt
+        ;;
+    esac
+done
+for option in '--stack-size 65536' '--table-space 1048576'; do
+    step build sized --unproved $option "core=$core" sized=app.rt,core
+done
 refuses "expected CRATE/YEAR" build --unproved --edition app/2016 "core=$core" app=app.rt,core
 
 # Before 2024 the guard outlasts the variable that it borrows.

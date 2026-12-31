@@ -193,6 +193,8 @@ limits of the interpreter; the last three also hold for constants:
 options of link and verdict:
   --stack-size BYTES   the stack size to use when `ulimit -s` is too large (default: 8 MiB)
   --table-space BYTES  room for the tables that generic code builds (default: 256 MiB)
+                       build takes both too. No ARM64 program takes either yet, nor
+                       --foreign-stack or --profile
 
 option of the steps that read source and write no proof (build, interface, codegen-interface, shims,
 mir, bodies, expand, lint, test-list, contract-list, and object with --baseline or -O3), of link,
@@ -505,6 +507,7 @@ impl<'a> Arguments<'a> {
         }
         arguments.check_image()?;
         arguments.check_target(links_windows)?;
+        arguments.check_unread_by_arm64()?;
         arguments.check_processor()?;
         arguments.check_mir()?;
         arguments.check_cpu()?;
@@ -764,6 +767,30 @@ impl<'a> Arguments<'a> {
             ));
         }
         Ok(())
+    }
+
+    /// The ARM64 backend reads none of these. `arm64-link` is for ARM64 with any target.
+    fn check_unread_by_arm64(&self) -> Result<(), String> {
+        let is_arm64 = matches!(self.step, Step::Arm64Link)
+            || (matches!(self.step, Step::Build | Step::Verdict)
+                && matches!(self.target, Target::Arm64Macos | Target::Arm64Linux));
+        if !is_arm64 {
+            return Ok(());
+        }
+        let option = if self.stack_size != limits::DEFAULT_STACK_BYTES {
+            "--stack-size"
+        } else if self.table_space != limits::DEFAULT_TABLE_SPACE_BYTES {
+            "--table-space"
+        } else if self.foreign_stack != limits::DEFAULT_FOREIGN_STACK_BYTES {
+            "--foreign-stack"
+        } else if self.profile.is_some() {
+            "--profile"
+        } else {
+            return Ok(());
+        };
+        Err(format!(
+            "error: an ARM64 program doesn't take `{option}` yet, since the ARM64 backend doesn't read it"
+        ))
     }
 
     /// A step that makes or checks a proof refuses Windows, so that no Windows source stands behind a verdict. A
