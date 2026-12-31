@@ -607,6 +607,16 @@ fn truncate_by_path_is_a_call_of_arm64_linux() {
 }
 
 #[test]
+fn each_call_about_attributes_is_passed_to_arm64_linux_as_it_is() {
+    for (name, number) in [("setxattr", 5), ("lsetxattr", 6), ("fsetxattr", 7), ("getxattr", 8), ("lgetxattr", 9),
+        ("fgetxattr", 10), ("listxattr", 11), ("llistxattr", 12), ("flistxattr", 13), ("removexattr", 14),
+        ("lremovexattr", 15), ("fremovexattr", 16), ("setxattrat", 463), ("getxattrat", 464), ("listxattrat", 465),
+        ("removexattrat", 466)] {
+        assert_eq!(linux_runtime::emit_syscall(name).words[..], [movz(X8, number, 0), svc(0), RET]);
+    }
+}
+
+#[test]
 fn a_signal_action_is_passed_to_arm64_linux_as_it_is() {
     assert_eq!(linux_runtime::emit_syscall("rt_sigaction").words[..], [movz(X8, 134, 0), svc(0), RET]);
 }
