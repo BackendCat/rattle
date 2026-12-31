@@ -62,6 +62,18 @@ pub const LINUX_IMP_PTHREAD_GETSPECIFIC: u32 = 9;
 
 // ---- Linux aarch64 (asm-generic) syscall numbers (passed in X8)
 
+const SYS_SETXATTR: u32 = 5;
+const SYS_LSETXATTR: u32 = 6;
+const SYS_FSETXATTR: u32 = 7;
+const SYS_GETXATTR: u32 = 8;
+const SYS_LGETXATTR: u32 = 9;
+const SYS_FGETXATTR: u32 = 10;
+const SYS_LISTXATTR: u32 = 11;
+const SYS_LLISTXATTR: u32 = 12;
+const SYS_FLISTXATTR: u32 = 13;
+const SYS_REMOVEXATTR: u32 = 14;
+const SYS_LREMOVEXATTR: u32 = 15;
+const SYS_FREMOVEXATTR: u32 = 16;
 const SYS_GETCWD: u32 = 17;
 const SYS_EVENTFD2: u32 = 19;
 const SYS_EPOLL_CREATE1: u32 = 20;
@@ -187,6 +199,10 @@ const SYS_LANDLOCK_CREATE_RULESET: u32 = 444;
 const SYS_LANDLOCK_ADD_RULE: u32 = 445;
 const SYS_LANDLOCK_RESTRICT_SELF: u32 = 446;
 const SYS_FCHMODAT2: u32 = 452;
+const SYS_SETXATTRAT: u32 = 463;
+const SYS_GETXATTRAT: u32 = 464;
+const SYS_LISTXATTRAT: u32 = 465;
+const SYS_REMOVEXATTRAT: u32 = 466;
 
 // Linux ABI constants (verified on linux/arm64 kernel headers)
 const PROT_NONE: u32 = 0;
@@ -761,6 +777,22 @@ fn lookup_direct_syscall(name: &str) -> Option<u32> {
         "landlock_restrict_self" => Some(SYS_LANDLOCK_RESTRICT_SELF),
         "statfs" => Some(SYS_STATFS),
         "fstatfs" => Some(SYS_FSTATFS),
+        "setxattr" => Some(SYS_SETXATTR),
+        "lsetxattr" => Some(SYS_LSETXATTR),
+        "fsetxattr" => Some(SYS_FSETXATTR),
+        "getxattr" => Some(SYS_GETXATTR),
+        "lgetxattr" => Some(SYS_LGETXATTR),
+        "fgetxattr" => Some(SYS_FGETXATTR),
+        "listxattr" => Some(SYS_LISTXATTR),
+        "llistxattr" => Some(SYS_LLISTXATTR),
+        "flistxattr" => Some(SYS_FLISTXATTR),
+        "removexattr" => Some(SYS_REMOVEXATTR),
+        "lremovexattr" => Some(SYS_LREMOVEXATTR),
+        "fremovexattr" => Some(SYS_FREMOVEXATTR),
+        "setxattrat" => Some(SYS_SETXATTRAT),
+        "getxattrat" => Some(SYS_GETXATTRAT),
+        "listxattrat" => Some(SYS_LISTXATTRAT),
+        "removexattrat" => Some(SYS_REMOVEXATTRAT),
         "socket" => Some(SYS_SOCKET),
         "socketpair" => Some(SYS_SOCKETPAIR),
         "bind" => Some(SYS_BIND),
