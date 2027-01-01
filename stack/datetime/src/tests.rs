@@ -396,6 +396,14 @@ fn rules_whose_daylight_overlaps_or_repeats_a_change_stay_in_daylight_all_year()
 }
 
 #[test]
+fn new_rejects_a_year_outside_four_digits_without_overflow() {
+    for year in [-1, 10_000, i64::MAX, i64::MIN] {
+        let date = Date::new(year, 1, 1).unwrap();
+        assert_eq!(DateTime::new(date, 0, 0, 0, 0, Offset::UTC), None, "{year}");
+    }
+}
+
+#[test]
 fn new_rejects_out_of_range_time_without_overflow() {
     let day = Date::new(2024, 2, 29).unwrap();
     assert_eq!(DateTime::new(day, 24, 0, 0, 0, Offset::UTC), None);
